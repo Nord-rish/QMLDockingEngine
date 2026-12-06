@@ -1308,23 +1308,32 @@ class QmlDockingInteractionTests(unittest.TestCase):
         def region(name):
             return self._item("region-" + name)
 
-        workbench.setPanelPosition("left")
-        QTest.qWait(40)
+        position_control = self._item("panel-position-control")
+
+        def activate_position(position):
+            index = position_control.property("model").index(position)
+            position_control.setProperty("currentIndex", index)
+            position_control.activated.emit(index)
+            QTest.qWait(40)
+
+        activate_position("left")
         self.assertLess(region("panel").mapToScene(QPointF(0, 0)).x(), region("editor").mapToScene(QPointF(0, 0)).x())
         self.assertAlmostEqual(region("panel").width(), 410, delta=2)
 
-        workbench.setPanelPosition("right")
-        QTest.qWait(40)
+        activate_position("right")
         self.assertLess(region("editor").mapToScene(QPointF(0, 0)).x(), region("panel").mapToScene(QPointF(0, 0)).x())
 
-        workbench.setPanelPosition("top")
-        QTest.qWait(40)
+        activate_position("top")
         self.assertLess(region("panel").mapToScene(QPointF(0, 0)).y(), region("editor").mapToScene(QPointF(0, 0)).y())
         self.assertAlmostEqual(region("panel").height(), 260, delta=2)
 
-        workbench.setPanelPosition("bottom")
-        QTest.qWait(40)
+        activate_position("bottom")
         self.assertLess(region("editor").mapToScene(QPointF(0, 0)).y(), region("panel").mapToScene(QPointF(0, 0)).y())
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(workbench.serializeLayout()))
+        self.assertEqual(restored.panelPosition, "bottom")
+        self.assertEqual(restored.panelWidth, 410)
+        self.assertEqual(restored.panelHeight, 260)
 
     def test_panel_maximize_hides_editor_and_restores_panel_extent(self):
         workbench = self.workbench

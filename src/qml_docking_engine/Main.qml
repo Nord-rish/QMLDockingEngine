@@ -804,6 +804,7 @@ ApplicationWindow {
                     onClicked: workbench.toggleRegion("panel")
                 }
                 ComboBox {
+                    objectName: "panel-position-control"
                     model: ["bottom", "top", "left", "right"]
                     currentIndex: model.indexOf(workbench ? workbench.panelPosition : "bottom")
                     Accessible.name: "Panel position"

@@ -233,8 +233,12 @@ Completed the **Secondary Side Bar** lifecycle: independent view hosting,
 recursive groups, hide/restore, persistence, and whole-group movement into the
 editor are covered by model and QML regression tests.
 
+Completed **Panel Position** across bottom, top, left, and right through the QML
+position selector. Reflow tests preserve separate width/height and dock-tree state
+and round-trip the selected placement.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next P1 item is **Panel position**,
-completing position-control, reflow, and persistence coverage across all four
-placements. Do not start it or another feature until the user confirms the next
-scope.
+validation is still outstanding. The recommended next P1 item is **Panel alignment**,
+verifying center/justify/left/right layout behavior and persistence while the panel
+is at the bottom. Do not start it or another feature until the user confirms the
+next scope.
