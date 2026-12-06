@@ -1379,21 +1379,38 @@ class QmlDockingInteractionTests(unittest.TestCase):
         def content():
             return self._item("dock-content-panel-main")
 
+        alignment_control = self._item("panel-alignment-control")
+
+        def activate_alignment(alignment):
+            index = alignment_control.property("model").index(alignment)
+            alignment_control.setProperty("currentIndex", index)
+            alignment_control.activated.emit(index)
+            QTest.qWait(30)
+
         centered = content()
         self.assertAlmostEqual(centered.width(), 0.7 * self._item("panel-group-main").width(), delta=2)
         self.assertGreater(centered.x(), 0)
 
-        workbench.setPanelAlignment("left")
-        QTest.qWait(30)
+        activate_alignment("justify")
+        self.assertAlmostEqual(content().width(), self._item("panel-group-main").width(), delta=2)
         self.assertEqual(content().x(), 0)
-        workbench.setPanelAlignment("right")
-        QTest.qWait(30)
-        self.assertGreater(content().x(), 0)
+
+        activate_alignment("left")
+        self.assertEqual(content().x(), 0)
+        activate_alignment("right")
+        self.assertAlmostEqual(
+            content().x() + content().width(), self._item("panel-group-main").width(), delta=2
+        )
 
         workbench.setPanelPosition("left")
         QTest.qWait(40)
+        self.assertFalse(alignment_control.isVisible())
         self.assertEqual(content().x(), 0)
         self.assertEqual(content().width(), self._item("panel-group-main").width())
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(workbench.serializeLayout()))
+        self.assertEqual(restored.panelPosition, "left")
+        self.assertEqual(restored.panelAlignment, "right")
 
     def test_editor_tab_docks_at_all_four_edges(self):
         for edge, point, orientation, new_first in (

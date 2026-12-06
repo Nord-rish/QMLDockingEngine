@@ -237,8 +237,12 @@ Completed **Panel Position** across bottom, top, left, and right through the QML
 position selector. Reflow tests preserve separate width/height and dock-tree state
 and round-trip the selected placement.
 
+Completed **Panel Alignment** through the QML selector. Center, justify, left,
+and right are verified at the bottom; the control hides and alignment is ignored
+when the panel is placed on a side or top.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next P1 item is **Panel alignment**,
-verifying center/justify/left/right layout behavior and persistence while the panel
-is at the bottom. Do not start it or another feature until the user confirms the
-next scope.
+validation is still outstanding. The recommended next P1 item is **Maximize panel**,
+completing toolbar-driven maximize/restore behavior while preserving placement-
+specific dimensions. Do not start it or another feature until the user confirms
+the next scope.
