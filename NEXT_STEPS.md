@@ -225,5 +225,7 @@ workbench creates a native window, preserving tabs and active selection. Floatin
 groups and bounds persist, while Dock Back or closing the window re-docks them.
 
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. Do not start another feature until the user
+validation is still outstanding. The recommended next P1 item is **QML integration
+tests**, broadening stale/duplicate view checks across dynamic model updates and
+floating-window lifecycle. Do not start it or another feature until the user
 confirms the next scope.
