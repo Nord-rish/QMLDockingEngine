@@ -14,7 +14,7 @@ Groups expose a **+** control for creating dynamic tabs with unique identities.
 split tree; core schema is version 5 and the workbench persistence schema is version 12.
 
 Latest verification on Windows: `.\.venv\Scripts\python.exe -m unittest discover
--s tests -v` passes all 142 tests. `.\.venv\Scripts\python.exe -m compileall -q
+-s tests -v` passes all 145 tests. `.\.venv\Scripts\python.exe -m compileall -q
 src tests` also passes. The QML tests use the offscreen Qt platform and may
 print harmless `propagateSizeHints` notices.
 
@@ -196,10 +196,15 @@ feedback and no partial move.
 Implemented **Locked Groups** with Lock/Unlock in group context menus. Locked
 groups reject incoming catalog/dynamic items and tab moves, remain readable and
 movable out of, while Open Beside remains available in a new unlocked group.
-Lock state persists; core schema 5 and workbench schema 12 migrate older group
+Lock state persists; core schema 6 and workbench schema 12 migrate older group
 nodes as unlocked.
 
+Implemented **Split Within an Item** for opt-in editor items. Synchronized mode
+routes navigation requests to both panes; independent mode reports the focused
+pane. The view menu toggles either mode or restores a single pane, and the core
+schema migrates older items as split-disabled.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next item is P2 **Split within
-an item**, allowing an item to display synchronized or independently navigable
-panes. Do not start it or another feature until the user confirms the next scope.
+validation is still outstanding. The recommended next item is P2 **Named presets**,
+saving, selecting, and restoring named layouts. Do not start it or another feature
+until the user confirms the next scope.

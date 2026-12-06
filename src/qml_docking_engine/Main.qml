@@ -1246,6 +1246,9 @@ ApplicationWindow {
                     border.color: "#007acc"
                     Accessible.name: editorGroup.region + " group content"
                     Column {
+                        visible: editorGroup.region !== "editor" || !editorGroup.nodeData ||
+                                 !editorGroup.nodeData.activeSupportsSplit ||
+                                 editorGroup.nodeData.activeSplitMode === "none"
                         anchors.centerIn: parent
                         width: Math.min(parent.width - 48, 640)
                         spacing: 14
@@ -1321,6 +1324,86 @@ ApplicationWindow {
                                     }
                                 }
                                 onClicked: itemActionsMenu.popup()
+                            }
+                        }
+                    }
+                    RowLayout {
+                        objectName: "item-split-panes-" + editorGroup.region + "-" + editorGroup.dockGroupId
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        visible: editorGroup.region === "editor" && editorGroup.nodeData &&
+                                 editorGroup.nodeData.activeSupportsSplit &&
+                                 editorGroup.nodeData.activeSplitMode !== "none"
+                        spacing: 6
+                        Repeater {
+                            model: 2
+                            delegate: Rectangle {
+                                required property int index
+                                objectName: "item-split-pane-" + editorGroup.region + "-" +
+                                            editorGroup.dockGroupId + "-" + index
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                activeFocusOnTab: true
+                                color: "#252526"
+                                border.width: activeFocus ? 2 : 1
+                                border.color: activeFocus ? "#007acc" : "#3e3e42"
+                                Accessible.role: Accessible.Pane
+                                Accessible.name: (editorGroup.nodeData ? editorGroup.nodeData.activeTitle : "Item") +
+                                                  " pane " + (index + 1)
+                                Accessible.description: editorGroup.nodeData.activeSplitMode === "synchronized"
+                                                        ? "Synchronized item pane"
+                                                        : "Independently navigable item pane"
+                                Keys.onPressed: function(event) {
+                                    let direction = ""
+                                    if (event.key === Qt.Key_Up)
+                                        direction = "up"
+                                    else if (event.key === Qt.Key_Down)
+                                        direction = "down"
+                                    else if (event.key === Qt.Key_Left)
+                                        direction = "left"
+                                    else if (event.key === Qt.Key_Right)
+                                        direction = "right"
+                                    else if (event.key === Qt.Key_PageUp)
+                                        direction = "page-up"
+                                    else if (event.key === Qt.Key_PageDown)
+                                        direction = "page-down"
+                                    if (direction !== "")
+                                        event.accepted = workbench.navigateItemPane(
+                                            editorGroup.region,
+                                            editorGroup.nodeData.activeItemId,
+                                            index,
+                                            direction
+                                        )
+                                }
+                                Column {
+                                    anchors.centerIn: parent
+                                    width: Math.min(parent.width - 32, 560)
+                                    spacing: 12
+                                    Label {
+                                        width: parent.width
+                                        text: (editorGroup.nodeData ? editorGroup.nodeData.activeTitle : "Item") +
+                                              " — Pane " + (index + 1)
+                                        color: "#e5e5e5"
+                                        font.pixelSize: 20
+                                        horizontalAlignment: Text.AlignHCenter
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Label {
+                                        width: parent.width
+                                        text: editorGroup.nodeData ? editorGroup.nodeData.activeContent : ""
+                                        color: "#999999"
+                                        horizontalAlignment: Text.AlignHCenter
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Label {
+                                        width: parent.width
+                                        text: editorGroup.nodeData.activeSplitMode === "synchronized"
+                                              ? "Synchronized navigation"
+                                              : "Independent navigation"
+                                        color: "#75a7e8"
+                                        horizontalAlignment: Text.AlignHCenter
+                                    }
+                                }
                             }
                         }
                     }
@@ -1494,6 +1577,8 @@ ApplicationWindow {
                         icon: tabData.icon
                         content: tabData.content
                         groupLocked: tabData.groupLocked
+                        supportsSplit: tabData.supportsSplit
+                        splitMode: tabData.splitMode
                         closeBehavior: tabData.closeBehavior
                         selected: tabData.selected
                         closable: tabData.closable
@@ -1599,6 +1684,8 @@ ApplicationWindow {
                         icon: tabData.icon
                         content: tabData.content
                         groupLocked: tabData.groupLocked
+                        supportsSplit: tabData.supportsSplit
+                        splitMode: tabData.splitMode
                         closeBehavior: tabData.closeBehavior
                         selected: tabData.selected
                         closable: tabData.closable

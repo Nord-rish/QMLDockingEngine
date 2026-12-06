@@ -121,6 +121,11 @@ workbench.addDockItemFromJson(
 )
 ```
 
+Editor items may opt into in-item splitting with `"supports_split": true`.
+`WorkbenchModel.setItemSplitMode` selects `"synchronized"` or `"independent"`
+panes; subscribe to `itemPaneNavigationRequested` to route pane navigation to
+the host's actual content renderer. The mode is persisted with the item.
+
 ## Tests and project notes
 
 Run the model and headless QML interaction tests from a source checkout with:

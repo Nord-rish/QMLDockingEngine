@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 DOCK_TARGETS = ("sidebar", "secondary", "editor", "panel")
 
 
@@ -46,6 +46,8 @@ class DockItem:
     close_behavior: str = "close"
     allowed_targets: List[str] = field(default_factory=lambda: list(DOCK_TARGETS))
     actions: List[Dict[str, Any]] = field(default_factory=list)
+    supports_split: bool = False
+    split_mode: str = "none"
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str) or not self.id.strip():
@@ -91,6 +93,12 @@ class DockItem:
             if placement not in ("toolbar", "overflow"):
                 raise LayoutError("dock item action placement must be toolbar or overflow")
             action_ids.add(action_id)
+        if type(self.supports_split) is not bool:
+            raise LayoutError("supports_split must be a boolean")
+        if self.split_mode not in ("none", "synchronized", "independent"):
+            raise LayoutError("split mode must be none, synchronized, or independent")
+        if not self.supports_split and self.split_mode != "none":
+            raise LayoutError("split mode requires split-capable item")
 
 
 @dataclass
@@ -517,6 +525,8 @@ class DockLayout:
                     "close_behavior": item.close_behavior,
                     "allowed_targets": list(item.allowed_targets),
                     "actions": copy.deepcopy(item.actions),
+                    "supports_split": item.supports_split,
+                    "split_mode": item.split_mode,
                 }
                 for item_id, item in self.items.items()
             },
@@ -535,7 +545,7 @@ class DockLayout:
             if not isinstance(data, dict):
                 raise LayoutFormatError("layout must be a JSON object")
             version = data.get("version")
-            if type(version) is not int or version not in (1, 2, 3, 4, SCHEMA_VERSION):
+            if type(version) is not int or version not in (1, 2, 3, 4, 5, SCHEMA_VERSION):
                 raise LayoutFormatError("unsupported layout schema version")
             raw_items = data.get("items")
             if not isinstance(raw_items, dict):
@@ -557,6 +567,8 @@ class DockLayout:
                     close_behavior=raw.get("close_behavior", "close"),
                     allowed_targets=list(raw.get("allowed_targets", DOCK_TARGETS)),
                     actions=copy.deepcopy(raw.get("actions", [])),
+                    supports_split=raw.get("supports_split", False),
+                    split_mode=raw.get("split_mode", "none"),
                 )
             root = cls._node_from_dict(data.get("root"))
             return cls(root, items)

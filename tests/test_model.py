@@ -86,6 +86,16 @@ class DockLayoutTests(unittest.TestCase):
         self.assertFalse(restored._find_group("main").locked)
         self.assertFalse(restored._find_group("right").locked)
 
+    def test_core_schema_five_migrates_item_split_capability_to_disabled(self):
+        data = self.layout.to_dict()
+        data["version"] = 5
+        for item in data["items"].values():
+            item.pop("supports_split", None)
+            item.pop("split_mode", None)
+        restored = DockLayout.from_dict(data)
+        self.assertTrue(all(not item.supports_split for item in restored.items.values()))
+        self.assertTrue(all(item.split_mode == "none" for item in restored.items.values()))
+
     def test_split_and_resize_obey_minimum_dimensions(self):
         split_id = self.layout.split_group("main", "search", "right")
         self.layout.resize_split(split_id, [0.7, 0.3], extent=300)

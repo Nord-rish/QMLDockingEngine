@@ -252,6 +252,7 @@ class WorkbenchModel(QObject):
     hiddenViewsChanged = Signal()
     catalogOrderChanged = Signal()
     itemActionTriggered = Signal(str, str, str)
+    itemPaneNavigationRequested = Signal(str, str, int, str, str)
     sidebarTreeChanged = Signal()
     secondaryTreeChanged = Signal()
     panelTreeChanged = Signal()
@@ -314,7 +315,7 @@ class WorkbenchModel(QObject):
             ),
             DockItem(
                 "readme", "README.md", min_width=280, min_height=180,
-                icon="▤", content="Project documentation content",
+                icon="▤", content="Project documentation content", supports_split=True,
             ),
         ])
         self._add_items("panel", [
@@ -438,6 +439,8 @@ class WorkbenchModel(QObject):
                         "closeBehavior": layout.items[item_id].close_behavior,
                         "allowedTargets": layout.items[item_id].allowed_targets,
                         "actions": layout.items[item_id].actions,
+                        "supportsSplit": layout.items[item_id].supports_split,
+                        "splitMode": layout.items[item_id].split_mode,
                         "groupLocked": node.locked,
                         "selected": item_id == node.active_item and item_id not in hidden_items,
                         "closable": (
@@ -467,6 +470,14 @@ class WorkbenchModel(QObject):
                 "activeItemId": (
                     node.active_item
                     if node.active_item and node.active_item not in hidden_items else ""
+                ),
+                "activeSupportsSplit": bool(
+                    node.active_item and layout.items[node.active_item].supports_split
+                    and node.active_item not in hidden_items
+                ),
+                "activeSplitMode": (
+                    layout.items[node.active_item].split_mode
+                    if node.active_item and node.active_item not in hidden_items else "none"
                 ),
                 "activeActions": (
                     layout.items[node.active_item].actions
@@ -809,6 +820,8 @@ class WorkbenchModel(QObject):
                 close_behavior=data.get("close_behavior", "close"),
                 allowed_targets=data.get("allowed_targets", list(DOCK_TARGETS)),
                 actions=data.get("actions", []),
+                supports_split=data.get("supports_split", False),
+                split_mode=data.get("split_mode", "none"),
             )
             if region not in item.allowed_targets:
                 return False
@@ -833,6 +846,53 @@ class WorkbenchModel(QObject):
         if not any(action.get("id") == action_id for action in self._layouts[region].items[item_id].actions):
             return False
         self.itemActionTriggered.emit(region, item_id, action_id)
+        return True
+
+    @Slot(str, str, str, str, result=bool)
+    def setItemSplitMode(self, region: str, group_id: str, item_id: str, mode: str) -> bool:
+        if region != "editor" or mode not in ("none", "synchronized", "independent"):
+            return False
+        layout = self._layouts[region]
+        try:
+            group = layout._find_group(group_id)
+        except ValueError:
+            return False
+        if item_id not in group.items:
+            return False
+        item = layout.items[item_id]
+        if mode != "none" and not item.supports_split:
+            return False
+        if item.split_mode == mode:
+            return True
+        item.split_mode = mode
+        try:
+            layout.validate()
+        except ValueError:
+            return False
+        self._emit_region_changed(region)
+        return True
+
+    @Slot(str, str, int, str, result=bool)
+    def navigateItemPane(self, region: str, item_id: str, pane_index: int, direction: str) -> bool:
+        if region != "editor" or type(pane_index) is not int or pane_index not in (0, 1):
+            return False
+        if direction not in ("up", "down", "left", "right", "page-up", "page-down"):
+            return False
+        layout = self._layouts[region]
+        try:
+            item = layout.items[item_id]
+            layout._find_item_group(item_id)
+        except (KeyError, ValueError):
+            return False
+        if not item.supports_split or item.split_mode == "none":
+            return False
+        self.itemPaneNavigationRequested.emit(
+            region,
+            item_id,
+            -1 if item.split_mode == "synchronized" else pane_index,
+            direction,
+            item.split_mode,
+        )
         return True
 
     @Slot(str, str, str, result=bool)

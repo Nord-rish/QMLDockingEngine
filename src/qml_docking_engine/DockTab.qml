@@ -18,6 +18,8 @@ Item {
     property bool pinned: false
     property bool preview: false
     property bool groupLocked: false
+    property bool supportsSplit: false
+    property string splitMode: "none"
     required property int index
     required property int tabCount
     required property QtObject dragState
@@ -284,6 +286,42 @@ Item {
             onTriggered: workbench.setRegionGroupLocked(
                 root.region, root.groupId, !root.groupLocked
             )
+        }
+
+        MenuItem {
+            objectName: "split-item-synchronized-" + root.region + "-" + root.itemId
+            visible: root.region === "editor" && root.supportsSplit
+            checkable: true
+            checked: root.splitMode === "synchronized"
+            Accessible.checkable: true
+            Accessible.checked: root.splitMode === "synchronized"
+            text: "Synchronized Panes"
+            Accessible.name: "Show " + root.title + " in synchronized panes"
+            onTriggered: workbench.setItemSplitMode(
+                root.region, root.groupId, root.itemId, "synchronized"
+            )
+        }
+
+        MenuItem {
+            objectName: "split-item-independent-" + root.region + "-" + root.itemId
+            visible: root.region === "editor" && root.supportsSplit
+            checkable: true
+            checked: root.splitMode === "independent"
+            Accessible.checkable: true
+            Accessible.checked: root.splitMode === "independent"
+            text: "Independent Panes"
+            Accessible.name: "Show " + root.title + " in independently navigable panes"
+            onTriggered: workbench.setItemSplitMode(
+                root.region, root.groupId, root.itemId, "independent"
+            )
+        }
+
+        MenuItem {
+            objectName: "split-item-single-" + root.region + "-" + root.itemId
+            visible: root.region === "editor" && root.supportsSplit && root.splitMode !== "none"
+            text: "Restore Single Pane"
+            Accessible.name: "Restore " + root.title + " to a single pane"
+            onTriggered: workbench.setItemSplitMode(root.region, root.groupId, root.itemId, "none")
         }
     }
 

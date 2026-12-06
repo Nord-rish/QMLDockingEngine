@@ -22,7 +22,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from qml_docking_engine.model import GroupNode, SplitNode
 from qml_docking_engine.workbench import WorkbenchModel
@@ -1011,6 +1011,48 @@ class QmlDockingInteractionTests(unittest.TestCase):
         click(unlock_action)
         self.assertFalse(self.workbench._layouts["editor"]._find_group("main").locked)
         self.assertTrue(self.workbench.openCatalogView("editor", "main", "outline"))
+
+    def test_split_item_menu_shows_two_panes_and_routes_navigation_mode(self):
+        self.assertTrue(self.workbench.selectItem("editor", "readme"))
+        QTest.qWait(40)
+
+        def click(item):
+            position = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+            QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+            QTest.qWait(40)
+
+        def open_menu():
+            tab = self._item("dock-tab-editor-readme")
+            position = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
+            QTest.mouseClick(self.window, Qt.RightButton, Qt.NoModifier, position.toPoint())
+            QTest.qWait(40)
+
+        navigation = QSignalSpy(self.workbench.itemPaneNavigationRequested)
+        open_menu()
+        self.assertTrue(self._item("split-item-synchronized-editor-readme").isVisible())
+        click(self._item("split-item-synchronized-editor-readme"))
+        QTest.qWait(40)
+
+        first = self._item("item-split-pane-editor-main-0")
+        second = self._item("item-split-pane-editor-main-1")
+        self.assertTrue(first.isVisible())
+        self.assertTrue(second.isVisible())
+        self.assertEqual(self.workbench._layouts["editor"].items["readme"].split_mode, "synchronized")
+        first.forceActiveFocus()
+        QTest.keyClick(self.window, Qt.Key_Down)
+        self.assertEqual(navigation.at(0), ["editor", "readme", -1, "down", "synchronized"])
+
+        open_menu()
+        click(self._item("split-item-independent-editor-readme"))
+        second.forceActiveFocus()
+        QTest.keyClick(self.window, Qt.Key_Up)
+        self.assertEqual(navigation.at(1), ["editor", "readme", 1, "up", "independent"])
+
+        open_menu()
+        click(self._item("split-item-single-editor-readme"))
+        self.assertFalse(first.isVisible())
+        self.assertFalse(second.isVisible())
+        self.assertEqual(self.workbench._layouts["editor"].items["readme"].split_mode, "none")
 
     def test_tab_drag_rejects_locked_group_target_with_feedback(self):
         self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)

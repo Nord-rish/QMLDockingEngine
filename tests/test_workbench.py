@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from PySide6.QtCore import QUrl
+from PySide6.QtTest import QSignalSpy
 
 from qml_docking_engine.model import DockItem, GroupNode, SplitNode
 from qml_docking_engine.workbench import WorkbenchModel
@@ -245,6 +246,27 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(restored._layouts["editor"]._find_group(locked_group.id).locked)
         self.assertTrue(restored.moveRegionItemToGroup("editor", locked_group.id, "readme", "main"))
         self.assertEqual(restored._layouts["editor"]._find_group("main").items, ["welcome", "readme"])
+
+    def test_split_item_modes_require_capability_emit_navigation_and_persist(self):
+        navigation = QSignalSpy(self.workbench.itemPaneNavigationRequested)
+        self.assertFalse(self.workbench.setItemSplitMode("editor", "main", "welcome", "independent"))
+        self.assertFalse(self.workbench.navigateItemPane("editor", "welcome", 0, "down"))
+
+        self.assertTrue(self.workbench.setItemSplitMode("editor", "main", "readme", "synchronized"))
+        self.assertTrue(self.workbench.navigateItemPane("editor", "readme", 1, "down"))
+        self.assertEqual(navigation.count(), 1)
+        self.assertEqual(navigation.at(0), ["editor", "readme", -1, "down", "synchronized"])
+
+        self.assertTrue(self.workbench.setItemSplitMode("editor", "main", "readme", "independent"))
+        self.assertTrue(self.workbench.navigateItemPane("editor", "readme", 1, "up"))
+        self.assertEqual(navigation.at(1), ["editor", "readme", 1, "up", "independent"])
+        self.assertFalse(self.workbench.navigateItemPane("editor", "readme", 2, "up"))
+        self.assertFalse(self.workbench.setItemSplitMode("editor", "main", "readme", "invalid"))
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertTrue(restored._layouts["editor"].items["readme"].supports_split)
+        self.assertEqual(restored._layouts["editor"].items["readme"].split_mode, "independent")
 
     def test_workbench_schema_eleven_migrates_groups_as_unlocked(self):
         self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
