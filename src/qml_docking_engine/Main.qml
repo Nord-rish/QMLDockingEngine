@@ -596,6 +596,92 @@ ApplicationWindow {
         }
     }
 
+    Dialog {
+        id: layoutPresetsDialog
+        objectName: "layout-presets-dialog"
+        title: "Named Layout Presets"
+        Accessible.name: title
+        modal: true
+        width: 520
+        height: 420
+        standardButtons: Dialog.Close
+        function saveCurrentPreset() {
+            if (presets.savePreset(presetNameField.text, workbench.serializeLayout())) {
+                presetStatus.text = "Preset saved"
+                presetNameField.clear()
+            } else {
+                presetStatus.text = "Enter a unique name (up to 64 characters)"
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                TextField {
+                    id: presetNameField
+                    objectName: "layout-preset-name-field"
+                    Layout.fillWidth: true
+                    placeholderText: "Preset name"
+                    Accessible.name: "New layout preset name"
+                    onAccepted: layoutPresetsDialog.saveCurrentPreset()
+                }
+                Button {
+                    id: savePresetButton
+                    objectName: "save-layout-preset-button"
+                    text: "Save Current Layout"
+                    Accessible.name: text
+                    onClicked: layoutPresetsDialog.saveCurrentPreset()
+                }
+            }
+            Label {
+                id: presetStatus
+                objectName: "layout-preset-status"
+                Layout.fillWidth: true
+                Accessible.name: text
+                color: "#75a7e8"
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: presetRepeater.count === 0
+                text: "No saved presets"
+                Accessible.name: text
+            }
+            Repeater {
+                id: presetRepeater
+                model: presets ? JSON.parse(presets.presetsJson) : []
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Label {
+                        Layout.fillWidth: true
+                        text: modelData.name
+                        Accessible.name: "Layout preset " + modelData.name
+                    }
+                    Button {
+                        objectName: "restore-layout-preset-" + modelData.name
+                        text: "Restore"
+                        Accessible.name: "Restore layout preset " + modelData.name
+                        onClicked: {
+                            const layout = presets.loadPreset(modelData.name)
+                            if (layout && workbench.restoreLayout(layout)) {
+                                presetStatus.text = "Restored " + modelData.name
+                                layoutPresetsDialog.close()
+                            } else {
+                                presetStatus.text = "Could not restore " + modelData.name
+                            }
+                        }
+                    }
+                    Button {
+                        objectName: "delete-layout-preset-" + modelData.name
+                        text: "Delete"
+                        Accessible.name: "Delete layout preset " + modelData.name
+                        onClicked: presets.deletePreset(modelData.name)
+                    }
+                }
+            }
+        }
+    }
+
     Menu {
         id: keyboardMoveToGroupMenu
         objectName: "keyboard-move-to-group-menu"
@@ -764,6 +850,12 @@ ApplicationWindow {
                     text: "Manage Views"
                     Accessible.name: "Manage view catalog order"
                     onClicked: viewCatalogDialog.open()
+                }
+                ToolButton {
+                    objectName: "manage-layout-presets-button"
+                    text: "Layout Presets"
+                    Accessible.name: "Manage named layout presets"
+                    onClicked: layoutPresetsDialog.open()
                 }
                 ToolButton {
                     objectName: "reset-layout-button"

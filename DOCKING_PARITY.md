@@ -142,7 +142,7 @@ parity.
 | P0 | Corrupt-state recovery | Invalid or stale state falls back safely to a usable default and does not prevent startup. | Done | The workspace-aware startup restore helper rejects invalid QSettings values atomically and leaves the default workbench intact; covered by persistence tests. |
 | P1 | Reset layout | Provide a command/action to restore default view locations and a predictable default layout. | Done | The toolbar/dialog and Ctrl+Alt+R command reset to the built-in layout only after confirmation; cancel leaves state unchanged. |
 | P1 | Workspace vs user state | Define which layout choices are global and which are saved per workspace; avoid leaking one workspace's layout into another. | Done | All workbench layout choices are scoped to the supplied workspace path; the legacy user-wide layout is used only when no workspace is supplied. `tests/test_persistence.py` verifies isolation. |
-| P2 | Named presets | Save, select, and restore named layouts. | Not started | |
+| P2 | Named presets | Save, select, and restore named layouts. | Done | The Layout Presets dialog saves/restores/deletes validated workbench snapshots; the preset collection is workspace-scoped independently of startup layout and survives normal QSettings persistence. |
 
 ### 7. Commands, focus, and accessibility
 

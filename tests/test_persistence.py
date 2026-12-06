@@ -10,9 +10,11 @@ from qml_docking_engine.persistence import (
     USER_LAYOUT_KEY,
     layout_settings_key,
     load_layout,
+    preset_settings_key,
     restore_layout,
     save_layout,
 )
+from qml_docking_engine.presets import LayoutPresetStore
 from qml_docking_engine.workbench import WorkbenchModel
 
 
@@ -62,6 +64,32 @@ class WorkbenchPersistenceTests(unittest.TestCase):
             default_state = workbench.serializeLayout()
             self.assertFalse(restore_layout(settings, workbench, workspace))
             self.assertEqual(workbench.serializeLayout(), default_state)
+
+    def test_named_presets_are_validated_and_workspace_scoped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            workspace_a = str(Path(directory) / "workspace-a")
+            workspace_b = str(Path(directory) / "workspace-b")
+            presets_a = LayoutPresetStore(settings, workspace_a)
+            presets_b = LayoutPresetStore(settings, workspace_b)
+
+            layout_a = WorkbenchModel()
+            layout_a.setPanelPosition("left")
+            self.assertTrue(presets_a.savePreset("Studio", layout_a.serializeLayout()))
+            self.assertFalse(presets_a.savePreset(" studio ", layout_a.serializeLayout()))
+            self.assertFalse(presets_a.savePreset("", layout_a.serializeLayout()))
+            self.assertFalse(presets_a.savePreset("Invalid", "not json"))
+            self.assertEqual(presets_a.loadPreset("Studio"), layout_a.serializeLayout())
+            self.assertEqual(presets_b.loadPreset("Studio"), "")
+            self.assertEqual(load_layout(settings, workspace_a), "")
+            self.assertNotEqual(preset_settings_key(workspace_a), preset_settings_key(workspace_b))
+
+            restored = WorkbenchModel()
+            self.assertTrue(restored.restoreLayout(presets_a.loadPreset("Studio")))
+            self.assertEqual(restored.panelPosition, "left")
+            self.assertTrue(presets_a.deletePreset("Studio"))
+            self.assertFalse(presets_a.deletePreset("Studio"))
+            self.assertEqual(presets_a.presetsJson, "[]")
 
 
 if __name__ == "__main__":

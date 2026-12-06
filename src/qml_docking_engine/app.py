@@ -9,6 +9,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 from .workbench import WorkbenchModel
 from .persistence import restore_layout, save_layout as save_workbench_layout
+from .presets import LayoutPresetStore
 
 
 def main() -> int:
@@ -26,12 +27,14 @@ def main() -> int:
     workbench = WorkbenchModel()
     settings = QSettings()
     restore_layout(settings, workbench, args.workspace)
+    presets = LayoutPresetStore(settings, args.workspace)
 
     def save_layout() -> None:
         save_workbench_layout(settings, workbench.serializeLayout(), args.workspace)
 
     app.aboutToQuit.connect(save_layout)
     engine.rootContext().setContextProperty("workbench", workbench)
+    engine.rootContext().setContextProperty("presets", presets)
 
     # Keep the extracted resource alive for as long as Qt may need the file.
     with as_file(files("qml_docking_engine").joinpath("Main.qml")) as qml_file:

@@ -18,6 +18,12 @@ def layout_settings_key(workspace: Optional[str] = None) -> str:
     return "workbench/workspaces/{}/layout".format(digest)
 
 
+def preset_settings_key(workspace: Optional[str] = None) -> str:
+    """Return the workspace-scoped named-preset key beside its layout key."""
+    layout_key = layout_settings_key(workspace)
+    return layout_key.rsplit("/", 1)[0] + "/presets"
+
+
 def load_layout(settings, workspace: Optional[str] = None) -> str:
     return settings.value(layout_settings_key(workspace), "", type=str)
 
