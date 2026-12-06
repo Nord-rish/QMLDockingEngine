@@ -16,8 +16,6 @@ currently provides:
   and emits an editor-navigation request for hosts that provide a real editor.
 - Read-only Git working-tree status in Source Control, with changed-file
   navigation and refresh; staging and commit actions are not included.
-- Opened workspace UTF-8 files render in a bounded read-only editor surface;
-  Search results select their matching line. Editing is not implemented.
 - Nested horizontal and vertical splits, resizable panes, per-item minimum
   sizes, and four-way edge docking in each dock region.
 - Tab selection, close, pin/preview behavior, pointer and keyboard reordering,
