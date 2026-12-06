@@ -1,29 +1,26 @@
-# VS Code Docking Parity Tracker
+# Docking Engine Parity Tracker
 
-This document tracks the docking and workbench-layout behavior that
-QMLDockingEngine aims to provide, using the implementation in Microsoft's
-`vscode` source repository as the reference. It is a feature tracker, not a
-claim of API or binary compatibility with VS Code.
+This document tracks generic docking and panel-tab behavior in QMLDockingEngine,
+using Microsoft's `vscode` layout implementation as a behavioral reference. It
+does not track or authorize implementation of VS Code product features, and it
+makes no claim of API or binary compatibility.
 
 **Source baseline checked:** `microsoft/vscode` `main`, 2026-12-06  
-**Current implementation:** a UI-independent Python core model now supports
-nested split and tab-group state, validated mutations, minimum-size-aware split
-resizing, and versioned JSON serialization. The Qt Quick app now presents an
-initial single-window workbench with model-backed tabs, primary and secondary
-sidebars, bottom-panel visibility controls, resizable regions, same-region tab
-reordering, cross-region tab docking, and QSettings-backed layout persistence.
-Editor, sidebar, and panel groups now split recursively from four edge targets
-and retain their splitter ratios. Workspace-specific persistence remains future
-work.
+**Current implementation:** a UI-independent Python core model supports
+validated recursive split/tab trees, constrained resize and docking operations,
+and versioned persistence. The Qt Quick shell composes generic editor, sidebar,
+and panel containers with tab selection/reorder/close, cross-region docking,
+keyboard and pointer operations, panel placement/alignment/maximize, and
+workspace-scoped QSettings persistence.
 
 ## Scope
 
-Parity here means comparable **layout and docking behavior**: users can place,
-resize, rearrange, hide, restore, and persist dockable views and editor groups.
-It does not mean implementing VS Code's code editor, source control, terminal,
-debugger, extension host, or exact visual styling. Floating windows and some
-workbench modes are tracked as later enhancements because they may require
-separate native windows and platform-specific handling.
+Parity here means comparable **layout, docking, and panel-tab behavior**: users
+can place, resize, rearrange, group, hide, restore, and persist dock items and
+editor groups. Dock contents are supplied by a host; implementing Explorer,
+Search, Source Control, a code editor, terminal, debugger, extension host, or
+other VS Code product features is out of scope. Exact visual styling is also out
+of scope.
 
 ## Source-code mapping
 
@@ -78,9 +75,9 @@ parity.
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Primary side bar | Show/hide a view region beside the editor; switch between its views without losing their state. | In progress | Initial model-backed view tabs, show/hide control, and content-derived minimum width; view content and lifecycle are placeholders. |
-| P0 | Editor area | Provide the central region for one or more editor groups. | In progress | Nested editor groups are exposed through split targets and keyboard commands; editor content providers remain placeholders. |
-| P0 | Bottom panel | Provide a panel region for terminal/output-like views, with tabs or grouped views. | In progress | Initial model-backed panel tabs, resizable region, and content-derived minimum dimensions; content is placeholder. |
+| P0 | Primary side bar region | Host generic dock items beside the editor; hide/show without losing layout state. | Done | Region placement, visibility, tab hosting, sizing, splits, and cross-region docking are engine behavior; view content belongs to the host. |
+| P0 | Editor area | Provide the central region for one or more editor groups. | Done | Recursive editor groups, edge splits, tab groups, keyboard/pointer operations, and persisted dimensions are implemented; editor content is host-provided. |
+| P0 | Bottom panel | Provide a resizable panel region that hosts generic dock tabs or groups. | Done | Panel tabs use the same dock-item lifecycle and persist through position, alignment, maximize, hide/restore, and group operations; terminal/output content is out of scope. |
 | P1 | Secondary side bar | Show a second side region opposite the primary side bar and host views independently. | Done | The opposite side pane has independent visibility/size, catalog views, recursive split groups, hide/restore, cross-region group moves, and schema-backed persistence. Model/QML tests cover the full lifecycle. |
 | P0 | Region visibility controls | Toggle primary side bar, secondary side bar, and panel independently; hidden regions restore their prior contents and sizes. | Done | Hiding and restoring regions preserves nested groups, active tabs, tree state, and sizes across serialization; model and headless QML tests cover the lifecycle. |
 | P1 | Activity bar | Provide view-switching affordances, active-view indication, and configurable placement/visibility. | Done | QML activity buttons switch sidebar views, show checked/hidden state, restore hidden views on activation, and support independently persisted left/right placement and visibility. Integration tests drive selection, position, and visibility controls; glyphs remain title/icon descriptors rather than a separate catalog. |
@@ -98,6 +95,7 @@ parity.
 | P0 | Select and close tabs | Select tabs; close one, close others, or close a group; select a predictable remaining tab after close. | Done | Tab context menus close other unpinned tabs in the group or close the group; pinned tabs are preserved and the last region tab is protected. |
 | P0 | Reorder tabs | Drag tabs within a group to reorder them; ordering is reflected in the model and persisted. | Done | Same-group insertion/reordering is covered in editor, sidebar, panel, and secondary sidebar groups; tab order is serialized. |
 | P0 | Grouping views | Place multiple views in the same dock group and switch between them via tabs. | Done | Center drops group views together; selection updates the active view. Model and headless QML tests cover grouping a split sidebar view and switching tabs. |
+| P1 | Panel tab lifecycle | Select, reorder, close, and persist panel tabs and their active selection through panel/group operations. | Done | Panel tabs share the generic tab model and QML actions; tests cover panel reorder, split/group operations, hide/restore, maximize/restore, and serialized state. |
 | P0 | Move view between regions | Move a view from a side bar to another side bar, editor area, or panel, and back. | Done | Catalog views open in any selected group or move there from their current group; drag/drop supports all workbench regions, including an empty secondary sidebar. |
 | P1 | View toolbar/actions | Allow dock items to contribute a toolbar and overflow actions without changing dock behavior. | Done | `DockItem.actions` provides toolbar/overflow descriptors; QML renders them for the active item and emits `itemActionTriggered` without changing docking operations. |
 | P1 | Group context menu | Offer group-level actions such as close group, move group, and reset location. | Done | Close Group, Move Group to another region, and Reset Location are available; tab order/active item and unaffected split structure are preserved. |
@@ -181,8 +179,8 @@ parity.
 ## Suggested milestones
 
 1. **M0 — Core model:** docking tree, invariants, mutations, serialization, and unit tests.
-2. **M1 — Single-window workbench:** primary side bar, editor area, panel, tab groups, splitters, drag/drop, and persistence.
-3. **M2 — VS Code layout parity:** secondary side bar, panel placement/alignment, reset commands, keyboard operations, pinned/preview tabs, and accessibility.
+2. **M1 — Single-window docking shell:** generic regions, tab groups, splitters, drag/drop, and persistence.
+3. **M2 — Docking/workbench parity:** secondary side bar, panel placement/alignment, reset commands, keyboard operations, pinned/preview tabs, and accessibility.
 4. **M3 — Advanced layouts:** maximize/Zen modes, locked groups, named presets, and floating windows where supported.
 
 Milestones are ordering guidance only; feature status above is authoritative.

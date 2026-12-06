@@ -1,9 +1,10 @@
 # QMLDockingEngine
 
-QMLDockingEngine is an AI-developed, single-window docking workbench built with
-Python, PySide6, and Qt Quick/QML. Its purpose is to provide reusable docking
-and workbench-layout behavior without implementing a code editor, extension
-host, or the rest of the VS Code product.
+QMLDockingEngine is an AI-developed, single-window docking engine and demo shell
+built with Python, PySide6, and Qt Quick/QML. Its purpose is reusable layout,
+docking, and panel-tab behavior—not a code editor, Explorer, Search, Source
+Control, terminal, extension host, or the rest of the VS Code product. Dock
+contents are supplied by the embedding host.
 
 The engine keeps layout state in a UI-independent Python model. The QML layer
 currently provides:
@@ -85,8 +86,8 @@ from qml_docking_engine import DockItem, DockLayout
 
 layout = DockLayout()
 layout.add_item(DockItem("files", "Files", min_width=180), "main")
-layout.add_item(DockItem("search", "Search"), "main")
-layout.split_group("main", "search", "search-group", orientation="horizontal")
+layout.add_item(DockItem("notes", "Notes"), "main")
+layout.split_group("main", "notes", "notes-group", orientation="horizontal")
 
 saved_state = layout.to_json()
 restored = DockLayout.from_json(saved_state)
@@ -107,10 +108,10 @@ workbench.addDockItemFromJson(
     "sidebar",
     "main",
     json.dumps({
-        "id": "custom-search",
-        "title": "Custom Search",
+        "id": "custom-view",
+        "title": "Custom View",
         "icon": "⌕",
-        "content": "Search provider content",
+        "content": "Host-provided view content",
         "min_width": 220,
         "min_height": 140,
         "close_behavior": "hide",
