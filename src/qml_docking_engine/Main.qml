@@ -1517,6 +1517,98 @@ ApplicationWindow {
     }
 
     Component {
+        id: fileEditorContentComponent
+        Item {
+            id: fileEditorView
+            property string filePath: ""
+            property string groupId: ""
+            property var fileData: ({"text": "", "error": "Loading file…"})
+
+            function loadFile() {
+                if (filePath.length > 0 && workspaceFiles)
+                    fileData = JSON.parse(workspaceFiles.readFile(filePath))
+                else
+                    fileData = {"text": "", "error": "No file is selected."}
+            }
+
+            function goToLine(lineNumber) {
+                if (lineNumber < 1 || fileData.error.length > 0)
+                    return
+                let lineStart = 0
+                for (let line = 1; line < lineNumber; ++line) {
+                    const newline = fileArea.text.indexOf("\n", lineStart)
+                    if (newline < 0) {
+                        lineStart = fileArea.text.length
+                        break
+                    }
+                    lineStart = newline + 1
+                }
+                let lineEnd = fileArea.text.indexOf("\n", lineStart)
+                if (lineEnd < 0)
+                    lineEnd = fileArea.text.length
+                fileArea.select(lineStart, lineEnd)
+                fileArea.forceActiveFocus()
+            }
+
+            onFilePathChanged: loadFile()
+            Component.onCompleted: loadFile()
+
+            Connections {
+                target: workbench
+                function onEditorNavigationRequested(path, lineNumber) {
+                    if (path === fileEditorView.filePath)
+                        Qt.callLater(function() { fileEditorView.goToLine(lineNumber) })
+                }
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
+                Label {
+                    objectName: "file-editor-path-" + fileEditorView.groupId
+                    Layout.fillWidth: true
+                    text: fileEditorView.filePath
+                    color: "#999999"
+                    elide: Text.ElideMiddle
+                    Accessible.name: "Opened file path"
+                    Accessible.description: text
+                }
+                Label {
+                    objectName: "file-editor-error-" + fileEditorView.groupId
+                    Layout.fillWidth: true
+                    visible: fileEditorView.fileData.error.length > 0
+                    text: fileEditorView.fileData.error
+                    color: "#f48771"
+                    wrapMode: Text.Wrap
+                    Accessible.name: text
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: fileEditorView.fileData.error.length === 0
+                    clip: true
+                    TextArea {
+                        id: fileArea
+                        objectName: "file-editor-text-" + fileEditorView.groupId
+                        width: Math.max(parent.width, implicitWidth)
+                        height: Math.max(parent.height, contentHeight)
+                        text: fileEditorView.fileData.text
+                        readOnly: true
+                        selectByMouse: true
+                        wrapMode: TextEdit.NoWrap
+                        color: "#d4d4d4"
+                        selectionColor: "#264f78"
+                        selectedTextColor: "#ffffff"
+                        font.family: "Consolas"
+                        font.pixelSize: 13
+                        Accessible.name: "Read-only file content"
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
         id: editorGroupComponent
         Rectangle {
             id: editorGroup
@@ -1634,6 +1726,21 @@ ApplicationWindow {
                     border.color: "#007acc"
                     Accessible.name: editorGroup.region + " group content"
                     Loader {
+                        objectName: "file-editor-loader-" + editorGroup.dockGroupId
+                        anchors.fill: parent
+                        property string filePath: editorGroup.nodeData
+                                                    ? editorGroup.nodeData.activeFilePath : ""
+                        property string groupId: editorGroup.dockGroupId
+                        active: editorGroup.region === "editor" && filePath.length > 0
+                        sourceComponent: fileEditorContentComponent
+                        onLoaded: {
+                            item.filePath = filePath
+                            item.groupId = groupId
+                        }
+                        onFilePathChanged: if (item) item.filePath = filePath
+                        onGroupIdChanged: if (item) item.groupId = groupId
+                    }
+                    Loader {
                         objectName: "explorer-content-loader-" + editorGroup.dockGroupId
                         anchors.fill: parent
                         active: editorGroup.region === "sidebar" && editorGroup.nodeData &&
@@ -1659,6 +1766,8 @@ ApplicationWindow {
                                    (editorGroup.nodeData.activeItemId === "explorer" ||
                                     editorGroup.nodeData.activeItemId === "search" ||
                                     editorGroup.nodeData.activeItemId === "source-control")) &&
+                                 !(editorGroup.region === "editor" && editorGroup.nodeData &&
+                                   editorGroup.nodeData.activeFilePath.length > 0) &&
                                  (editorGroup.region !== "editor" || !editorGroup.nodeData ||
                                   !editorGroup.nodeData.activeSupportsSplit ||
                                   editorGroup.nodeData.activeSplitMode === "none")

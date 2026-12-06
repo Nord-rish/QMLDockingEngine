@@ -14,6 +14,7 @@ from .motion import system_prefers_reduced_motion
 from .workspace_explorer import WorkspaceExplorerModel
 from .workspace_search import WorkspaceSearchModel
 from .workspace_git import WorkspaceGitStatusModel
+from .workspace_files import WorkspaceFileContentProvider
 
 
 def main() -> int:
@@ -36,6 +37,7 @@ def main() -> int:
     workspace_explorer = WorkspaceExplorerModel(args.workspace)
     workspace_search = WorkspaceSearchModel(args.workspace)
     workspace_git = WorkspaceGitStatusModel(args.workspace)
+    workspace_files = WorkspaceFileContentProvider(args.workspace)
     settings = QSettings()
     restore_layout(settings, workbench, args.workspace)
     presets = LayoutPresetStore(settings, args.workspace)
@@ -52,6 +54,7 @@ def main() -> int:
     engine.rootContext().setContextProperty("workspaceExplorer", workspace_explorer)
     engine.rootContext().setContextProperty("workspaceSearch", workspace_search)
     engine.rootContext().setContextProperty("workspaceGit", workspace_git)
+    engine.rootContext().setContextProperty("workspaceFiles", workspace_files)
     engine.rootContext().setContextProperty("presets", presets)
     engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
 

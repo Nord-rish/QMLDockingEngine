@@ -31,6 +31,7 @@ from qml_docking_engine.workbench import WorkbenchModel
 from qml_docking_engine.workspace_explorer import WorkspaceExplorerModel
 from qml_docking_engine.workspace_search import WorkspaceSearchModel
 from qml_docking_engine.workspace_git import WorkspaceGitStatusModel
+from qml_docking_engine.workspace_files import WorkspaceFileContentProvider
 
 
 QML_PATH = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
@@ -62,6 +63,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         workspace_explorer=None,
         workspace_search=None,
         workspace_git=None,
+        workspace_files=None,
     ):
         self.workbench = workbench or WorkbenchModel()
         self.engine = QQmlApplicationEngine()
@@ -77,6 +79,10 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.engine.rootContext().setContextProperty(
             "workspaceGit",
             WorkspaceGitStatusModel() if workspace_git is None else workspace_git,
+        )
+        self.engine.rootContext().setContextProperty(
+            "workspaceFiles",
+            WorkspaceFileContentProvider() if workspace_files is None else workspace_files,
         )
         self.engine.rootContext().setContextProperty("presets", self.presets)
         self.engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
@@ -609,8 +615,11 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
         workbench = self.workbench
         explorer = WorkspaceExplorerModel(str(root))
+        file_content = WorkspaceFileContentProvider(str(root))
         self._close_workbench()
-        self._open_workbench(workbench, workspace_explorer=explorer)
+        self._open_workbench(
+            workbench, workspace_explorer=explorer, workspace_files=file_content
+        )
 
         self.assertEqual(self._item("explorer-root-path").property("text"), str(root.resolve()))
         self.assertIsNotNone(self._item("explorer-entry-src"))
@@ -632,6 +641,8 @@ class QmlDockingInteractionTests(unittest.TestCase):
         )
         self.assertEqual(workbench.activeEditorTitle, "main.py")
         self.assertIn(file_item_id, workbench._layouts["editor"].items)
+        editor_text = self._item("file-editor-text-main")
+        self.assertIn("print('workspace file')", editor_text.property("text"))
 
         (source_directory / "new.py").write_text("pass\n", encoding="utf-8")
         click_item("explorer-refresh-button")
@@ -652,8 +663,11 @@ class QmlDockingInteractionTests(unittest.TestCase):
         workbench = self.workbench
         self.assertTrue(workbench.selectItem("sidebar", "search"))
         search_model = WorkspaceSearchModel(str(root))
+        file_content = WorkspaceFileContentProvider(str(root))
         self._close_workbench()
-        self._open_workbench(workbench, workspace_search=search_model)
+        self._open_workbench(
+            workbench, workspace_search=search_model, workspace_files=file_content
+        )
 
         query = self._item("workspace-search-query")
         query.setProperty("text", "NEEDLE")
@@ -678,6 +692,8 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(navigation.count(), 1)
         self.assertEqual(navigation.at(0), [str(source_file.resolve()), 2])
         self.assertEqual(workbench.activeEditorTitle, "app.py")
+        editor_text = self._item("file-editor-text-main")
+        self.assertEqual(editor_text.property("selectedText"), "Needle is on this line")
 
         query.setProperty("text", "no-such-token")
         query.accepted.emit()

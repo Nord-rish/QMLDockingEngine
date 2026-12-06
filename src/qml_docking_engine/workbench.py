@@ -8,7 +8,18 @@ import os
 import uuid
 from typing import Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, QObject, Property, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import (
+    QAbstractListModel,
+    QByteArray,
+    QModelIndex,
+    QObject,
+    Property,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
 
 from .model import DOCK_TARGETS, DockItem, DockLayout, GroupNode, SplitNode, WorkbenchLayout
 
@@ -473,6 +484,12 @@ class WorkbenchModel(QObject):
                 "activeContent": (
                     layout.items[node.active_item].content
                     if node.active_item and node.active_item not in hidden_items else ""
+                ),
+                "activeFilePath": (
+                    layout.items[node.active_item].metadata.get("path", "")
+                    if node.active_item and node.active_item not in hidden_items
+                    and isinstance(layout.items[node.active_item].metadata.get("path", ""), str)
+                    else ""
                 ),
                 "activeItemId": (
                     node.active_item
@@ -1027,7 +1044,9 @@ class WorkbenchModel(QObject):
         path = os.path.realpath(url.toLocalFile())
         if not path or not self.openDroppedFile("editor", self.editorGroupId, file_url):
             return False
-        self.editorNavigationRequested.emit(path, line_number)
+        QTimer.singleShot(
+            0, lambda: self.editorNavigationRequested.emit(path, line_number)
+        )
         return True
 
     @Slot(str, str, bool, result=bool)
