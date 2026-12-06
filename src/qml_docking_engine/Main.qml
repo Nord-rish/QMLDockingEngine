@@ -1517,6 +1517,70 @@ ApplicationWindow {
     }
 
     Component {
+        id: outputContentComponent
+        ColumnLayout {
+            objectName: "workbench-output-content"
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 6
+
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    text: "OUTPUT"
+                    color: "#bbbbbb"
+                    font.bold: true
+                    font.pixelSize: 11
+                    Accessible.name: "Output"
+                }
+                ToolButton {
+                    objectName: "clear-output-button"
+                    text: "Clear"
+                    Accessible.name: "Clear Output"
+                    enabled: workbenchOutputEntries.count > 0
+                    onClicked: workbenchOutput.clear()
+                }
+            }
+
+            Label {
+                objectName: "output-empty-state"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: workbenchOutputEntries.count === 0
+                text: "Opened files and Search navigation will appear here."
+                color: "#999999"
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                Accessible.name: text
+            }
+
+            ListView {
+                id: workbenchOutputEntries
+                objectName: "workbench-output-entries"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: workbenchOutputEntries.count > 0
+                model: workbenchOutput
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                onCountChanged: if (count > 0) positionViewAtEnd()
+                delegate: Label {
+                    required property string timestamp
+                    required property string message
+                    width: workbenchOutputEntries.width
+                    padding: 4
+                    text: timestamp + "  " + message
+                    color: "#cccccc"
+                    wrapMode: Text.Wrap
+                    Accessible.name: text
+                }
+            }
+        }
+    }
+
+    Component {
         id: fileEditorContentComponent
         Item {
             id: fileEditorView
@@ -1761,11 +1825,20 @@ ApplicationWindow {
                                 editorGroup.nodeData.activeItemId === "source-control"
                         sourceComponent: sourceControlContentComponent
                     }
+                    Loader {
+                        objectName: "output-content-loader-" + editorGroup.dockGroupId
+                        anchors.fill: parent
+                        active: editorGroup.region === "panel" && editorGroup.nodeData &&
+                                editorGroup.nodeData.activeItemId === "output"
+                        sourceComponent: outputContentComponent
+                    }
                     Column {
                         visible: !(editorGroup.region === "sidebar" && editorGroup.nodeData &&
                                    (editorGroup.nodeData.activeItemId === "explorer" ||
                                     editorGroup.nodeData.activeItemId === "search" ||
                                     editorGroup.nodeData.activeItemId === "source-control")) &&
+                                 !(editorGroup.region === "panel" && editorGroup.nodeData &&
+                                   editorGroup.nodeData.activeItemId === "output") &&
                                  !(editorGroup.region === "editor" && editorGroup.nodeData &&
                                    editorGroup.nodeData.activeFilePath.length > 0) &&
                                  (editorGroup.region !== "editor" || !editorGroup.nodeData ||

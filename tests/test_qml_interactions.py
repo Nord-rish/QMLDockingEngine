@@ -32,6 +32,7 @@ from qml_docking_engine.workspace_explorer import WorkspaceExplorerModel
 from qml_docking_engine.workspace_search import WorkspaceSearchModel
 from qml_docking_engine.workspace_git import WorkspaceGitStatusModel
 from qml_docking_engine.workspace_files import WorkspaceFileContentProvider
+from qml_docking_engine.workspace_output import WorkbenchOutputModel, connect_output_sources
 
 
 QML_PATH = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
@@ -64,6 +65,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         workspace_search=None,
         workspace_git=None,
         workspace_files=None,
+        workbench_output=None,
     ):
         self.workbench = workbench or WorkbenchModel()
         self.engine = QQmlApplicationEngine()
@@ -83,6 +85,10 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.engine.rootContext().setContextProperty(
             "workspaceFiles",
             WorkspaceFileContentProvider() if workspace_files is None else workspace_files,
+        )
+        self.engine.rootContext().setContextProperty(
+            "workbenchOutput",
+            WorkbenchOutputModel() if workbench_output is None else workbench_output,
         )
         self.engine.rootContext().setContextProperty("presets", self.presets)
         self.engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
@@ -754,6 +760,44 @@ class QmlDockingInteractionTests(unittest.TestCase):
             == "new file.txt"
             for index in range(git_status.rowCount())
         ))
+
+    def test_output_view_records_file_and_search_navigation_and_can_clear(self):
+        workspace_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace_directory.cleanup)
+        root = Path(workspace_directory.name)
+        file_path = root / "notes.txt"
+        file_path.write_bytes(b"first line\nsecond line\n")
+
+        workbench = self.workbench
+        output = WorkbenchOutputModel()
+        connect_output_sources(output, workbench)
+        self.assertTrue(workbench.selectItem("panel", "output"))
+        self.assertTrue(
+            workbench.openSearchResult(QUrl.fromLocalFile(str(file_path)).toString(), 2)
+        )
+        QCoreApplication.processEvents()
+        self._close_workbench()
+        self._open_workbench(
+            workbench,
+            workspace_files=WorkspaceFileContentProvider(str(root)),
+            workbench_output=output,
+        )
+
+        self.assertEqual(output.rowCount(), 3)
+        messages = [
+            output.data(output.index(row, 0), output.MessageRole)
+            for row in range(output.rowCount())
+        ]
+        self.assertIn("Opened file:", messages[1])
+        self.assertIn("Navigated to", messages[2])
+        self.assertIsNotNone(self._item("workbench-output-entries"))
+
+        clear = self._item("clear-output-button")
+        point = clear.mapToScene(QPointF(clear.width() / 2, clear.height() / 2))
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+        QTest.qWait(30)
+        self.assertEqual(output.rowCount(), 0)
+        self.assertTrue(self._item("output-empty-state").isVisible())
 
     def test_keyboard_focus_navigation_and_tab_reorder(self):
         workbench = self.workbench
