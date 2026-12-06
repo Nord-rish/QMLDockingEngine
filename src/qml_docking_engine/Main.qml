@@ -20,7 +20,6 @@ ApplicationWindow {
     }
     minimumWidth: Math.max(720,
                             (focusMode ? 0 :
-                             (workbench && workbench.activityBarVisible ? 48 : 0) +
                              (workbench && workbench.sidebarVisible ? workbench.sidebarMinimumWidth : 0) +
                              (workbench && workbench.secondaryVisible ? workbench.secondaryMinimumWidth : 0) + 6) +
                             centerMinimumWidth)
@@ -537,46 +536,6 @@ ApplicationWindow {
     }
 
     Dialog {
-        id: viewCatalogDialog
-        objectName: "view-catalog-dialog"
-        title: "View Catalog Order"
-        modal: true
-        width: 420
-        height: 300
-        standardButtons: Dialog.Close
-        contentItem: ColumnLayout {
-            spacing: 4
-            Repeater {
-                id: viewCatalogRepeater
-                model: workbench ? JSON.parse(workbench.viewCatalogJson) : []
-                delegate: RowLayout {
-                    required property var modelData
-                    required property int index
-                    Layout.fillWidth: true
-                    Label {
-                        Layout.fillWidth: true
-                        text: (index + 1) + ". " + modelData.title
-                    }
-                    ToolButton {
-                        objectName: "move-catalog-up-" + modelData.viewId
-                        text: "↑"
-                        enabled: index > 0
-                        Accessible.name: "Move " + modelData.title + " up"
-                        onClicked: workbench.moveCatalogView(modelData.viewId, index - 1)
-                    }
-                    ToolButton {
-                        objectName: "move-catalog-down-" + modelData.viewId
-                        text: "↓"
-                        enabled: index < viewCatalogRepeater.count - 1
-                        Accessible.name: "Move " + modelData.title + " down"
-                        onClicked: workbench.moveCatalogView(modelData.viewId, index + 1)
-                    }
-                }
-            }
-        }
-    }
-
-    Dialog {
         id: resetLayoutDialog
         objectName: "reset-layout-dialog"
         title: "Reset Layout"
@@ -745,8 +704,8 @@ ApplicationWindow {
                     id: restoreHiddenViewsButton
                     objectName: "restore-hidden-view-button"
                     visible: workbench && JSON.parse(workbench.hiddenViewsJson).length > 0
-                    text: "Restore View"
-                    Accessible.name: "Restore hidden view"
+                    text: "Restore Item"
+                    Accessible.name: "Restore hidden dock item"
                     onClicked: restoreHiddenViewsMenu.popup()
                     Menu {
                         id: restoreHiddenViewsMenu
@@ -763,22 +722,6 @@ ApplicationWindow {
                             }
                         }
                     }
-                }
-                ToolButton {
-                    objectName: "toggle-activity-bar-button"
-                    text: workbench && workbench.activityBarVisible ? "Hide Activity" : "Show Activity"
-                    checkable: true
-                    checked: workbench && workbench.activityBarVisible
-                    Accessible.name: workbench && workbench.activityBarVisible
-                                     ? "Hide activity bar" : "Show activity bar"
-                    onClicked: workbench.setActivityBarVisible(!workbench.activityBarVisible)
-                }
-                ComboBox {
-                    objectName: "activity-bar-position-control"
-                    model: ["left", "right"]
-                    currentIndex: model.indexOf(workbench ? workbench.activityBarPosition : "left")
-                    Accessible.name: "Activity bar position"
-                    onActivated: workbench.setActivityBarPosition(currentText)
                 }
                 ComboBox {
                     objectName: "sidebar-position-control"
@@ -882,12 +825,6 @@ ApplicationWindow {
                     onClicked: workbench.setCompactMode(!workbench.compactMode)
                 }
                 ToolButton {
-                    objectName: "manage-view-catalog-button"
-                    text: "Manage Views"
-                    Accessible.name: "Manage view catalog order"
-                    onClicked: viewCatalogDialog.open()
-                }
-                ToolButton {
                     objectName: "manage-layout-presets-button"
                     text: "Layout Presets"
                     Accessible.name: "Manage named layout presets"
@@ -934,20 +871,6 @@ ApplicationWindow {
                     if (secondary && secondary.visible)
                         workbench.setRegionSize("secondary", secondary.width)
                 }
-            }
-
-            Loader {
-                id: activityLeftLoader
-                property string position: "left"
-                visible: !window.focusMode && workbench && workbench.activityBarVisible &&
-                         workbench.activityBarPosition === "left"
-                active: visible
-                SplitView.preferredWidth: 48
-                SplitView.minimumWidth: 48
-                SplitView.maximumWidth: 48
-                SplitView.fillHeight: true
-                sourceComponent: activityBarComponent
-                onLoaded: item.position = position
             }
 
             Loader {
@@ -1020,19 +943,6 @@ ApplicationWindow {
                 onVisibleChanged: if (item) item.active = visible
             }
 
-            Loader {
-                id: activityRightLoader
-                property string position: "right"
-                visible: !window.focusMode && workbench && workbench.activityBarVisible &&
-                         workbench.activityBarPosition === "right"
-                active: visible
-                SplitView.preferredWidth: 48
-                SplitView.minimumWidth: 48
-                SplitView.maximumWidth: 48
-                SplitView.fillHeight: true
-                sourceComponent: activityBarComponent
-                onLoaded: item.position = position
-            }
         }
 
         Rectangle {
@@ -1088,45 +998,6 @@ ApplicationWindow {
     }
 
     Component {
-        id: activityBarComponent
-        Rectangle {
-            id: activityBar
-            property string position: "left"
-            objectName: "activity-bar-" + position
-            Accessible.name: position === "left" ? "Left activity bar" : "Right activity bar"
-            Accessible.role: Accessible.ToolBar
-            color: "#333333"
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: window.compactMode ? 1 : 2
-                Repeater {
-                    model: workbench ? workbench.sidebarActivities : []
-                    delegate: ToolButton {
-                        required property string itemId
-                        required property string title
-                        required property string iconGlyph
-                        required property bool active
-                        required property bool viewVisible
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: window.compactMode ? 40 : 48
-                        opacity: viewVisible ? 1 : 0.45
-                        text: iconGlyph ? iconGlyph : title === "Source Control" ? "SC" : title.slice(0, 1)
-                        checkable: true
-                        checked: active
-                        Accessible.name: title
-                        Accessible.description: viewVisible ? "Sidebar view" : "Hidden sidebar view; activate to restore"
-                        objectName: "activity-" + activityBar.position + "-" + itemId
-                        ToolTip.visible: hovered
-                        ToolTip.text: viewVisible ? title : title + " (hidden; click to restore)"
-                        onClicked: workbench.selectItem("sidebar", itemId)
-                    }
-                }
-                Item { Layout.fillHeight: true }
-            }
-        }
-    }
-
-    Component {
         id: sideBarPaneComponent
         Rectangle {
             id: sideBarPane
@@ -1152,7 +1023,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 spacing: 0
                 Label {
-                    text: sideBarPane.region === "sidebar" ? "EXPLORER" : "SECONDARY SIDEBAR"
+                    text: sideBarPane.region === "sidebar" ? "PRIMARY SIDEBAR" : "SECONDARY SIDEBAR"
                     color: "#bbbbbb"
                     font.bold: true
                     font.pixelSize: 11
@@ -1825,45 +1696,28 @@ ApplicationWindow {
                 id: horizontalAddTabMenu
                 MenuItem {
                     objectName: "add-new-tab-" + horizontalStrip.region + "-" + horizontalStrip.groupId
-                    text: "New View"
+                    text: "New Tab"
                     enabled: !horizontalStrip.groupLocked
                     onTriggered: workbench.addRegionGroupItem(
-                        horizontalStrip.region, horizontalStrip.groupId, "", "New View"
+                        horizontalStrip.region, horizontalStrip.groupId, "", "New Tab"
                     )
                 }
-                MenuSeparator {}
-                Repeater {
-                    model: workbench ? JSON.parse(workbench.viewCatalogJson) : []
-                    delegate: MenuItem {
-                        required property var modelData
-                        objectName: "catalog-view-" + horizontalStrip.region + "-" +
-                                    horizontalStrip.groupId + "-" + modelData.viewId
-                        text: modelData.title
-                        enabled: !horizontalStrip.groupLocked
-                        onTriggered: workbench.openCatalogView(
-                            horizontalStrip.region, horizontalStrip.groupId, modelData.viewId
-                        )
-                    }
-                }
                 MenuSeparator { visible: horizontalStrip.region === "editor" }
-                Repeater {
-                    model: workbench ? JSON.parse(workbench.viewCatalogJson) : []
-                    delegate: MenuItem {
-                        required property var modelData
-                        objectName: "catalog-view-beside-" + horizontalStrip.groupId + "-" + modelData.viewId
-                        visible: horizontalStrip.region === "editor"
-                        text: "Open " + modelData.title + " Beside"
-                        Accessible.name: text
-                        onTriggered: workbench.openCatalogViewBeside(
+                MenuItem {
+                    objectName: "add-tab-beside-" + horizontalStrip.groupId
+                    visible: horizontalStrip.region === "editor"
+                    text: "New Tab Beside"
+                    Accessible.name: text
+                    onTriggered: workbench.addRegionGroupItemBeside(
                             horizontalStrip.region,
                             horizontalStrip.groupId,
-                            modelData.viewId,
+                            "",
+                            "New Tab",
                             "horizontal",
                             false,
                             horizontalStrip.targetWidth,
                             horizontalStrip.targetHeight
                         )
-                    }
                 }
             }
             ToolButton {
@@ -1872,10 +1726,10 @@ ApplicationWindow {
                 Layout.preferredHeight: window.compactMode ? 28 : -1
                 Accessible.name: "Add tab to " + horizontalStrip.region + " group"
                 Accessible.description: horizontalStrip.groupLocked
-                                         ? "Group locked; new views cannot be added"
-                                         : "Add a view to this group"
+                                         ? "Group locked; new dock items cannot be added"
+                                         : "Add a new dock tab to this group"
                 ToolTip.visible: hovered
-                ToolTip.text: horizontalStrip.groupLocked ? "Group is locked" : "Add a view"
+                ToolTip.text: horizontalStrip.groupLocked ? "Group is locked" : "Add a tab"
                 onClicked: horizontalAddTabMenu.popup()
             }
         }
@@ -1934,25 +1788,11 @@ ApplicationWindow {
                 id: verticalAddTabMenu
                 MenuItem {
                     objectName: "add-new-tab-" + verticalStrip.region + "-" + verticalStrip.groupId
-                    text: "New View"
+                    text: "New Tab"
                     enabled: !verticalStrip.groupLocked
                     onTriggered: workbench.addRegionGroupItem(
-                        verticalStrip.region, verticalStrip.groupId, "", "New View"
+                        verticalStrip.region, verticalStrip.groupId, "", "New Tab"
                     )
-                }
-                MenuSeparator {}
-                Repeater {
-                    model: workbench ? JSON.parse(workbench.viewCatalogJson) : []
-                    delegate: MenuItem {
-                        required property var modelData
-                        objectName: "catalog-view-" + verticalStrip.region + "-" +
-                                    verticalStrip.groupId + "-" + modelData.viewId
-                        text: modelData.title
-                        enabled: !verticalStrip.groupLocked
-                        onTriggered: workbench.openCatalogView(
-                            verticalStrip.region, verticalStrip.groupId, modelData.viewId
-                        )
-                    }
                 }
             }
             ToolButton {
@@ -1962,10 +1802,10 @@ ApplicationWindow {
                 text: "+"
                 Accessible.name: "Add tab to " + verticalStrip.region + " group"
                 Accessible.description: verticalStrip.groupLocked
-                                         ? "Group locked; new views cannot be added"
-                                         : "Add a view to this group"
+                                         ? "Group locked; new dock items cannot be added"
+                                         : "Add a new dock tab to this group"
                 ToolTip.visible: hovered
-                ToolTip.text: verticalStrip.groupLocked ? "Group is locked" : "Add a view"
+                ToolTip.text: verticalStrip.groupLocked ? "Group is locked" : "Add a tab"
                 onClicked: verticalAddTabMenu.popup()
             }
             Item {

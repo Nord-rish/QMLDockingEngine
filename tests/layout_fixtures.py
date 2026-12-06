@@ -30,7 +30,7 @@ def nested_multi_region_layout_fixture():
     workbench.setSidebarPosition("right")
     workbench.setPanelPosition("top")
     workbench.setPanelExtent("height", 280)
-    workbench.openCatalogView("secondary", "main", "outline")
+    workbench.addRegionGroupItem("secondary", "main", "secondary-tab", "Secondary Tab")
     workbench.selectItem("editor", "readme")
     return workbench.serializeLayout()
 

@@ -19,8 +19,12 @@ The five workspace/editor content commits were reverted. Revert commits preserve
 the original history; the content modules, QML providers, and their tests are
 removed.
 
+Cleanup point 1 is complete: the Activity Bar and fixed view catalog/order UI
+are removed, default dock-item labels are generic, and schema 14 discards the
+legacy shell fields while normalizing the former default placeholders.
+
 Latest verification on Windows: `python -m unittest discover -s tests -q` passes
-163 tests. `python -m compileall -q src tests` also passes. The QML tests use the
+159 tests. `python -m compileall -q src tests` also passes. The QML tests use the
 offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 
 ## Docking coverage

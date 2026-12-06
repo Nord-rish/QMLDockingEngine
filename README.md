@@ -10,7 +10,7 @@ The engine keeps layout state in a UI-independent Python model. The QML layer
 currently provides:
 
 - Primary and secondary sidebars, editor groups, a movable/aligned/maximizable
-  panel, an activity bar, and a separate status bar.
+  panel, and a separate status bar.
 - Nested horizontal and vertical splits, resizable panes, per-item minimum
   sizes, and four-way edge docking in each dock region.
 - Tab selection, close, pin/preview behavior, pointer and keyboard reordering,

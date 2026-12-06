@@ -174,7 +174,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         )
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
         QTest.qWait(30)
-        self.assertEqual(self.workbench.activePanelTitle, "Output")
+        self.assertEqual(self.workbench.activePanelTitle, "Panel Tab 2")
         output_button = self._item("dock-tab-panel-output").property("focusItem")
         self.assertTrue(QAccessible.queryAccessibleInterface(output_button).state().checked)
 
@@ -190,7 +190,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.qWait(40)
 
         self.assertEqual([row["itemId"] for row in self.workbench.tabRows("panel")], ["output"])
-        self.assertEqual(self.workbench.activePanelTitle, "Output")
+        self.assertEqual(self.workbench.activePanelTitle, "Panel Tab 2")
         self.assertEqual(self.workbench._layouts["editor"].to_dict(), editor_state)
         self.assertEqual(self.workbench._layouts["sidebar"].to_dict(), sidebar_state)
 
@@ -204,13 +204,13 @@ class QmlDockingInteractionTests(unittest.TestCase):
         )
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
         QTest.qWait(40)
-        self.assertEqual(self.workbench.activePanelTitle, "Output")
+        self.assertEqual(self.workbench.activePanelTitle, "Panel Tab 2")
         self.assertEqual([row["itemId"] for row in self.workbench.tabRows("panel")], ["output"])
 
         restored = WorkbenchModel()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertEqual(restored.tabRows("panel"), self.workbench.tabRows("panel"))
-        self.assertEqual(restored.activePanelTitle, "Output")
+        self.assertEqual(restored.activePanelTitle, "Panel Tab 2")
 
     def test_sidebar_views_can_be_grouped_and_switched_by_tab(self):
         self.workbench.splitRegionGroup("sidebar", "main", "search", "main", "vertical", False)
@@ -225,12 +225,12 @@ class QmlDockingInteractionTests(unittest.TestCase):
             [row["itemId"] for row in self.workbench.tabRows("sidebar")],
             ["explorer", "source-control", "search"],
         )
-        self.assertEqual(self.workbench.activeSidebarTitle, "Search")
+        self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 2")
         explorer = self._item("dock-tab-sidebar-explorer")
         position = explorer.mapToScene(QPointF(explorer.width() / 2, explorer.height() / 2))
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
         QTest.qWait(40)
-        self.assertEqual(self.workbench.activeSidebarTitle, "Explorer")
+        self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 1")
 
     def test_group_add_button_creates_and_selects_tabs(self):
         def click(item):
@@ -242,18 +242,18 @@ class QmlDockingInteractionTests(unittest.TestCase):
         click(add_tab)
         click(self._item("add-new-tab-sidebar-main"))
         first = self.workbench.tabRows("sidebar")[-1]
-        self.assertEqual(first["title"], "New View")
+        self.assertEqual(first["title"], "New Tab")
         self.assertTrue(first["selected"])
 
         click(self._item("add-tab-sidebar-main"))
         click(self._item("add-new-tab-sidebar-main"))
         second = self.workbench.tabRows("sidebar")[-1]
-        self.assertEqual(second["title"], "New View 2")
+        self.assertEqual(second["title"], "New Tab 2")
         self.assertNotEqual(first["itemId"], second["itemId"])
 
         first_tab = self._item("dock-tab-sidebar-" + first["itemId"])
         click(first_tab)
-        self.assertEqual(self.workbench.activeSidebarTitle, "New View")
+        self.assertEqual(self.workbench.activeSidebarTitle, "New Tab")
 
     def test_dynamic_model_updates_and_restore_rebuild_tabs_without_stale_nodes(self):
         default = self.workbench.serializeLayout()
@@ -291,7 +291,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
             1,
         )
 
-    def test_empty_root_group_remains_a_drop_target_and_can_reopen_a_catalog_view(self):
+    def test_empty_root_group_remains_a_drop_target_and_accepts_a_generic_tab(self):
         layout = self.workbench._layouts["editor"]
         for item_id in list(layout.items):
             layout.remove_item(item_id)
@@ -309,10 +309,12 @@ class QmlDockingInteractionTests(unittest.TestCase):
             QTest.qWait(40)
 
         click(self._item("add-tab-editor-main"))
-        click(self._item("catalog-view-editor-main-outline"))
-        self.assertEqual(self.workbench._layouts["editor"]._find_group("main").items, ["outline"])
+        click(self._item("add-new-tab-editor-main"))
+        tabs = self.workbench._layouts["editor"]._find_group("main").items
+        self.assertEqual(len(tabs), 1)
+        self.assertEqual(self.workbench._layouts["editor"].items[tabs[0]].title, "New Tab")
 
-    def test_hide_and_restore_view_from_toolbar_and_activity_bar(self):
+    def test_hide_and_restore_dock_item_from_toolbar(self):
         self.window.resize(1600, self.window.height())
         QTest.qWait(40)
         self.assertTrue(self.workbench.selectItem("sidebar", "search"))
@@ -328,7 +330,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.qWait(40)
         self.assertNotIn("search", [row["itemId"] for row in self.workbench.tabRows("sidebar")])
         self.assertIn("search", {row["itemId"] for row in json.loads(self.workbench.hiddenViewsJson)})
-        self.assertEqual(self.workbench.activeSidebarTitle, "Source Control")
+        self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 3")
 
         restore_button = self._item("restore-hidden-view-button")
         position = restore_button.mapToScene(
@@ -343,73 +345,25 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
         QTest.qWait(40)
         self.assertIn("search", [row["itemId"] for row in self.workbench.tabRows("sidebar")])
-        self.assertEqual(self.workbench.activeSidebarTitle, "Source Control")
+        self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 3")
 
-        search_activity = self._item("activity-left-search")
-        position = search_activity.mapToScene(
-            QPointF(search_activity.width() / 2, search_activity.height() / 2)
-        )
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(40)
-        self.assertIn("search", [row["itemId"] for row in self.workbench.tabRows("sidebar")])
-        self.assertEqual(self.workbench.activeSidebarTitle, "Search")
-
-    def test_view_catalog_opens_and_moves_views_to_selected_group(self):
-        def click(item):
-            position = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
-            QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-            QTest.qWait(40)
-
-        click(self._item("add-tab-sidebar-main"))
-        click(self._item("catalog-view-sidebar-main-outline"))
-        self.assertIn("outline", self.workbench._layouts["sidebar"].items)
-        self.assertEqual(self.workbench.activeSidebarTitle, "Outline")
-
-        click(self._item("add-tab-editor-main"))
-        click(self._item("catalog-view-editor-main-outline"))
-        self.assertNotIn("outline", self.workbench._layouts["sidebar"].items)
-        self.assertIn("outline", self.workbench._layouts["editor"].items)
-        self.assertEqual(self.workbench.activeEditorTitle, "Outline")
-
-    def test_view_catalog_open_beside_creates_group_and_keeps_source_tabs(self):
+    def test_generic_new_tab_beside_creates_group_and_keeps_source_tabs(self):
         def click(item):
             position = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
             QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
             QTest.qWait(40)
 
         click(self._item("add-tab-editor-main"))
-        click(self._item("catalog-view-beside-main-outline"))
+        click(self._item("add-tab-beside-main"))
 
         layout = self.workbench._layouts["editor"]
         self.assertEqual(layout._find_group("main").items, ["welcome", "readme"])
-        beside_group = layout._find_item_group("outline")
+        new_item = next(item_id for item_id, item in layout.items.items() if item.title == "New Tab")
+        beside_group = layout._find_item_group(new_item)
         self.assertNotEqual(beside_group.id, "main")
-        self.assertEqual(beside_group.items, ["outline"])
-        self.assertEqual(beside_group.active_item, "outline")
+        self.assertEqual(beside_group.items, [new_item])
+        self.assertEqual(beside_group.active_item, new_item)
         self.assertIsInstance(layout.root, SplitNode)
-
-    def test_view_catalog_order_can_be_changed_in_manage_dialog(self):
-        self.window.resize(2400, self.window.height())
-        QTest.qWait(40)
-
-        manage = self._item("manage-view-catalog-button")
-        position = manage.mapToScene(QPointF(manage.width() / 2, manage.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(40)
-        dialog = self.window.findChild(QObject, "view-catalog-dialog")
-        self.assertIsNotNone(dialog)
-        self.assertTrue(dialog.property("visible"))
-
-        move_outline_down = self._item("move-catalog-down-outline")
-        position = move_outline_down.mapToScene(
-            QPointF(move_outline_down.width() / 2, move_outline_down.height() / 2)
-        )
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(40)
-        self.assertEqual(
-            [entry["viewId"] for entry in json.loads(self.workbench.viewCatalogJson)],
-            ["timeline", "outline", "extensions"],
-        )
 
     def test_custom_dock_item_descriptor_supplies_icon_content_and_close_behavior(self):
         actions_triggered = []
@@ -491,7 +445,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.window.resize(1800, self.window.height())
         self.workbench.setRegionVisible("secondary", True)
         self.workbench.setRegionSize("secondary", 340)
-        self.workbench.openCatalogView("secondary", "main", "outline")
+        self.workbench.addRegionGroupItem("secondary", "main", "outline", "Secondary Tab")
         self.workbench.addRegionGroupItem("secondary", "main", "", "Notes")
         notes_id = next(
             item_id for item_id, item in self.workbench._layouts["secondary"].items.items()
@@ -528,7 +482,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         workbench.splitRegionGroup("sidebar", "main", "search", "main", "vertical", False)
         workbench.splitRegionGroup("panel", "main", "output", "main", "horizontal", False)
         workbench.setRegionVisible("secondary", True)
-        workbench.openCatalogView("secondary", "main", "outline")
+        workbench.addRegionGroupItem("secondary", "main", "outline", "Secondary Tab")
         workbench.setRegionSize("sidebar", 320)
         workbench.setRegionSize("secondary", 340)
         workbench.setPanelExtent("height", 280)
@@ -559,68 +513,16 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(workbench.secondaryWidth, 340)
         self.assertEqual(workbench.panelHeight, 280)
 
-    def test_activity_bar_switches_sidebar_view_and_repositions(self):
-        activity_bar = self._item("activity-bar-left")
-        self.assertTrue(activity_bar.isVisible())
-        explorer = QAccessible.queryAccessibleInterface(self._item("activity-left-explorer"))
-        self.assertEqual(explorer.text(QAccessible.Text.Name), "Explorer")
-        self.assertTrue(explorer.state().checked)
-        search_button = self._item("activity-left-search")
-        position = search_button.mapToScene(QPointF(search_button.width() / 2, search_button.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(30)
-        self.assertTrue(self.workbench.sidebarActivityRows()[1]["active"])
-        self.assertEqual(self.workbench.activeSidebarTitle, "Search")
-        explorer = QAccessible.queryAccessibleInterface(self._item("activity-left-explorer"))
-        search_button = self._item("activity-left-search")
-        search_accessible = QAccessible.queryAccessibleInterface(search_button)
-        self.assertFalse(explorer.state().checked)
-        self.assertTrue(search_accessible.state().checked)
-
-        # Hidden sidebar views stay available in the activity bar; activating one
-        # restores it and selects its tab.
-        self.workbench.setItemVisible("sidebar", "explorer", False)
-        QTest.qWait(30)
-        hidden_explorer = self._item("activity-left-explorer")
-        self.assertEqual(hidden_explorer.property("opacity"), 0.45)
-        self.assertIn("hidden", QAccessible.queryAccessibleInterface(hidden_explorer)
-                        .text(QAccessible.Text.Description).lower())
-        position = hidden_explorer.mapToScene(
-            QPointF(hidden_explorer.width() / 2, hidden_explorer.height() / 2)
+    def test_sidebar_uses_generic_dock_tabs_without_activity_bar(self):
+        sidebar_tabs = self.workbench.tabRows("sidebar")
+        self.assertEqual(
+            [row["title"] for row in sidebar_tabs],
+            ["Sidebar Tab 1", "Sidebar Tab 2", "Sidebar Tab 3"],
         )
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(30)
-        self.assertTrue(self.workbench.sidebarActivityRows()[0]["viewVisible"])
-        self.assertTrue(self.workbench.sidebarActivityRows()[0]["active"])
-
-        position_control = self._item("activity-bar-position-control")
-        right_index = position_control.property("model").index("right")
-        position_control.setProperty("currentIndex", right_index)
-        position_control.activated.emit(right_index)
-        QTest.qWait(40)
-        self.assertTrue(self._item("activity-bar-right").isVisible())
-
-        toggle = self._item("toggle-activity-bar-button")
-        position = toggle.mapToScene(QPointF(toggle.width() / 2, toggle.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(30)
-        self.assertFalse(self.workbench.activityBarVisible)
-        try:
-            self.assertFalse(self._item("activity-bar-right").isVisible())
-        except StopIteration:
-            pass
-
-        toggle = self._item("toggle-activity-bar-button")
-        position = toggle.mapToScene(QPointF(toggle.width() / 2, toggle.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(30)
-        self.assertTrue(self._item("activity-bar-right").isVisible())
-
-        restored = WorkbenchModel()
-        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
-        self.assertTrue(restored.activityBarVisible)
-        self.assertEqual(restored.activityBarPosition, "right")
-        self.assertTrue(restored.sidebarActivityRows()[0]["active"])
+        names = {item.objectName() for item in self._visual_items()}
+        self.assertFalse(any(name.startswith("activity-bar-") for name in names))
+        selected = self._item("dock-tab-sidebar-explorer").property("focusItem")
+        self.assertTrue(QAccessible.queryAccessibleInterface(selected).state().checked)
 
     def test_keyboard_focus_navigation_and_tab_reorder(self):
         workbench = self.workbench
@@ -635,7 +537,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
         QTest.keyClick(self.window, Qt.Key_Down)
         QTest.qWait(30)
-        self.assertEqual(self.workbench.activeSidebarTitle, "Search")
+        self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 2")
         search = self._item("dock-tab-sidebar-search").property("focusItem")
         self.assertTrue(search.hasActiveFocus())
 
@@ -667,7 +569,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         readme_accessible = QAccessible.queryAccessibleInterface(readme)
         region_accessible = QAccessible.queryAccessibleInterface(self._item("region-editor"))
         self.assertEqual(region_accessible.text(QAccessible.Text.Name), "Editor Area")
-        self.assertEqual(welcome_accessible.text(QAccessible.Text.Name), "Welcome")
+        self.assertEqual(welcome_accessible.text(QAccessible.Text.Name), "Editor Tab 1")
         self.assertEqual(welcome_accessible.text(QAccessible.Text.Description), "editor tab, selected")
         self.assertTrue(welcome_accessible.state().checked)
         self.assertFalse(readme_accessible.state().checked)
@@ -722,12 +624,10 @@ class QmlDockingInteractionTests(unittest.TestCase):
     def test_toolbar_and_keyboard_context_actions_have_accessible_names(self):
         expected_names = {
             "toggle-sidebar-button": "Hide primary sidebar",
-            "toggle-activity-bar-button": "Hide activity bar",
             "toggle-secondary-sidebar-button": "Show secondary sidebar",
             "toggle-panel-button": "Hide panel",
             "toggle-panel-maximize-button": "Maximize panel",
             "open-preview-button": "Open preview tab",
-            "manage-view-catalog-button": "Manage view catalog order",
         }
         for object_name, expected_name in expected_names.items():
             with self.subTest(control=object_name):
@@ -748,7 +648,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
             ("region-editor", QAccessible.Role.Pane, "Editor Area"),
             ("editor-group-main", QAccessible.Role.Grouping, "Editor group"),
             ("tab-strip-editor-main", QAccessible.Role.PageTabList, "editor tabs"),
-            ("activity-bar-left", QAccessible.Role.ToolBar, "Left activity bar"),
         )
         for object_name, expected_role, expected_name in cases:
             with self.subTest(object_name=object_name):
@@ -779,7 +678,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.qWait(30)
         QTest.keyClick(self.window, Qt.Key_Down)
         QTest.qWait(30)
-        self.assertEqual(self.workbench.activeSidebarTitle, "Search")
+        self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 2")
 
         QTest.keyClick(self.window, Qt.Key_3, Qt.ControlModifier | Qt.AltModifier)
         QTest.qWait(60)
@@ -1237,16 +1136,18 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(self.workbench._layouts["editor"]._find_group("main").locked)
         self.assertTrue(self._item("dock-tab-editor-readme").property("groupLocked"))
         self.assertFalse(self.workbench.addRegionGroupItem("editor", "main", "", "Notes"))
-        self.assertFalse(self.workbench.openCatalogView("editor", "main", "outline"))
 
         click(self._item("add-tab-editor-main"))
         self.assertFalse(self._item("add-new-tab-editor-main").isEnabled())
-        self.assertFalse(self._item("catalog-view-editor-main-outline").isEnabled())
-        beside_action = self._item("catalog-view-beside-main-outline")
+        beside_action = self._item("add-tab-beside-main")
         self.assertTrue(beside_action.isEnabled())
         click(beside_action)
         self.assertTrue(self.workbench._layouts["editor"]._find_group("main").locked)
-        self.assertNotEqual(self.workbench._layouts["editor"]._find_item_group("outline").id, "main")
+        new_item = next(
+            item_id for item_id, item in self.workbench._layouts["editor"].items.items()
+            if item.title == "New Tab"
+        )
+        self.assertNotEqual(self.workbench._layouts["editor"]._find_item_group(new_item).id, "main")
 
         open_context_menu("welcome")
         unlock_action = self._item("toggle-lock-group-editor-main")
@@ -1254,7 +1155,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(QAccessible.queryAccessibleInterface(unlock_action).state().checked)
         click(unlock_action)
         self.assertFalse(self.workbench._layouts["editor"]._find_group("main").locked)
-        self.assertTrue(self.workbench.openCatalogView("editor", "main", "outline"))
+        self.assertTrue(self.workbench.addRegionGroupItem("editor", "main", "", "New Tab"))
 
     def test_split_item_menu_shows_two_panes_and_routes_navigation_mode(self):
         self.assertTrue(self.workbench.selectItem("editor", "readme"))
@@ -1388,21 +1289,14 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(workbench.sidebarWidth, 310)
         self.assertEqual(workbench.secondaryWidth, 340)
 
-        activate_control("activity-bar-position-control", "right")
-        activity_x = self._item("activity-bar-right").mapToScene(QPointF(0, 0)).x()
-        self.assertGreater(activity_x, x_position("sidebar"))
-
         activate_control("sidebar-position-control", "left")
         self.assertLess(x_position("sidebar"), x_position("editor"))
         self.assertLess(x_position("editor"), x_position("secondary"))
-        self.assertGreater(self._item("activity-bar-right").mapToScene(QPointF(0, 0)).x(),
-                           x_position("secondary"))
         self.assertEqual(workbench.sidebarWidth, 310)
         self.assertEqual(workbench.secondaryWidth, 340)
         restored = WorkbenchModel()
         self.assertTrue(restored.restoreLayout(workbench.serializeLayout()))
         self.assertEqual(restored.sidebarPosition, "left")
-        self.assertEqual(restored.activityBarPosition, "right")
         self.assertEqual(restored.sidebarWidth, 310)
         self.assertEqual(restored.secondaryWidth, 340)
 
@@ -1679,7 +1573,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         )
         expected_center_height = editor_tree["minimumHeight"] + panel_tree["minimumHeight"] + 32
         expected_minimum_width = (
-            48 + self.workbench.sidebarMinimumWidth + self.workbench.secondaryMinimumWidth
+            self.workbench.sidebarMinimumWidth + self.workbench.secondaryMinimumWidth
             + 6 + expected_center_width
         )
         expected_minimum_height = max(
@@ -1769,7 +1663,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
         before = self.workbench.serializeLayout()
         normal_tab_height = self._item("dock-tab-editor-welcome").height()
         normal_strip_height = self._item("tab-strip-editor-main").height()
-        normal_activity_height = self._item("activity-left-explorer").height()
         normal_status_height = self._item("status-bar").height()
         split_sizes = list(self.workbench._layouts["editor"]._find_split(split_id).sizes)
 
@@ -1777,7 +1670,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.qWait(50)
         self.assertLess(self._item("dock-tab-editor-welcome").height(), normal_tab_height)
         self.assertLess(self._item("tab-strip-editor-main").height(), normal_strip_height)
-        self.assertLess(self._item("activity-left-explorer").height(), normal_activity_height)
         self.assertLess(self._item("status-bar").height(), normal_status_height)
         self.assertTrue(QAccessible.queryAccessibleInterface(
             self._item("compact-mode-toggle-button")
@@ -1845,7 +1737,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.workbench.setRegionVisible("secondary", True)
         self.workbench.setSidebarPosition("right")
         self.workbench.setPanelPosition("left")
-        self.workbench.openCatalogView("secondary", "main", "outline")
+        self.workbench.addRegionGroupItem("secondary", "main", "outline", "Secondary Tab")
         self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
         QTest.qWait(50)
         before = self.workbench.serializeLayout()

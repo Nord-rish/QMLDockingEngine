@@ -57,7 +57,7 @@ class WorkbenchLayoutFixtureTests(unittest.TestCase):
         self.assertIsInstance(workbench._layouts["sidebar"].root, SplitNode)
         self.assertIsInstance(workbench._layouts["panel"].root, SplitNode)
         self.assertTrue(workbench.secondaryVisible)
-        self.assertIn("outline", workbench._layouts["secondary"].items)
+        self.assertIn("secondary-tab", workbench._layouts["secondary"].items)
         self.assertEqual(workbench.sidebarPosition, "right")
         self.assertEqual(workbench.panelPosition, "top")
         self.assertEqual(workbench._layouts["editor"].root.id, "editor-split")

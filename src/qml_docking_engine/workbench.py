@@ -13,35 +13,29 @@ from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, QObject,
 from .model import DOCK_TARGETS, DockItem, DockLayout, GroupNode, SplitNode, WorkbenchLayout
 
 
-WORKBENCH_SCHEMA_VERSION = 13
+WORKBENCH_SCHEMA_VERSION = 14
 TAB_STRIP_HEIGHT = 38.0
-VIEW_CATALOG = {
-    "outline": {
-        "title": "Outline",
-        "icon": "≡",
-        "content": "Outline view content",
-        "min_width": 180,
-        "min_height": 120,
-    },
-    "timeline": {
-        "title": "Timeline",
-        "icon": "◷",
-        "content": "Timeline view content",
-        "min_width": 180,
-        "min_height": 120,
-    },
-    "extensions": {
-        "title": "Extensions",
-        "icon": "◇",
-        "content": "Extensions view content",
-        "min_width": 180,
-        "min_height": 120,
-    },
-}
 
 
 def _reject_json_constant(value: str):
     raise ValueError("non-standard JSON constant: {}".format(value))
+
+
+LEGACY_DEFAULT_ITEM_LABELS = {
+    "explorer": ("Explorer", "Explorer file tree", "▣", "Sidebar Tab 1"),
+    "search": ("Search", "Search results", "⌕", "Sidebar Tab 2"),
+    "source-control": ("Source Control", "Source control changes", "⑂", "Sidebar Tab 3"),
+    "welcome": ("Welcome", "Welcome to QMLDockingEngine.", "⌂", "Editor Tab 1"),
+    "readme": ("README.md", "Project documentation content", "▤", "Editor Tab 2"),
+    "terminal": ("Terminal", "Terminal output", ">_", "Panel Tab 1"),
+    "output": ("Output", "Output log", "▤", "Panel Tab 2"),
+    "problems": ("Problems", "No problems", "!", "Panel Tab 3"),
+}
+LEGACY_CATALOG_ITEMS = {
+    "outline": ("Outline", "Outline view content", "≡"),
+    "timeline": ("Timeline", "Timeline view content", "◷"),
+    "extensions": ("Extensions", "Extensions view content", "◇"),
+}
 
 
 class DockTabListModel(QAbstractListModel):
@@ -159,98 +153,15 @@ class DockTabListModel(QAbstractListModel):
         self.endResetModel()
 
 
-class DockActivityListModel(QAbstractListModel):
-    """Flat activity-bar listing of all items in a region's nested layout."""
-
-    ITEM_ID_ROLE = int(Qt.ItemDataRole.UserRole) + 1
-    TITLE_ROLE = ITEM_ID_ROLE + 1
-    ACTIVE_ROLE = TITLE_ROLE + 1
-    VIEW_VISIBLE_ROLE = ACTIVE_ROLE + 1
-    ICON_ROLE = VIEW_VISIBLE_ROLE + 1
-
-    def __init__(self, layout: DockLayout, hidden_items: set, parent: QObject = None) -> None:
-        super().__init__(parent)
-        self._layout = layout
-        self._hidden_items = hidden_items
-
-    def _entries(self):
-        entries = []
-
-        def visit(node):
-            if isinstance(node, GroupNode):
-                entries.extend(
-                    (item_id, item_id == node.active_item, item_id not in self._hidden_items)
-                    for item_id in node.items
-                )
-            else:
-                for child in node.children:
-                    visit(child)
-
-        visit(self._layout.root)
-        return entries
-
-    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
-        return 0 if parent.isValid() else len(self._entries())
-
-    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
-        entries = self._entries()
-        if not index.isValid() or index.column() != 0 or index.row() < 0 or index.row() >= len(entries):
-            return None
-        item_id, active, view_visible = entries[index.row()]
-        item = self._layout.items[item_id]
-        values = {
-            self.ITEM_ID_ROLE: item_id,
-            self.TITLE_ROLE: item.title,
-            self.ACTIVE_ROLE: active and view_visible,
-            self.VIEW_VISIBLE_ROLE: view_visible,
-            self.ICON_ROLE: item.icon,
-        }
-        if role == Qt.ItemDataRole.DisplayRole:
-            return item.title
-        return values.get(role)
-
-    def roleNames(self):
-        return {
-            self.ITEM_ID_ROLE: QByteArray(b"itemId"),
-            self.TITLE_ROLE: QByteArray(b"title"),
-            self.ACTIVE_ROLE: QByteArray(b"active"),
-            self.VIEW_VISIBLE_ROLE: QByteArray(b"viewVisible"),
-            self.ICON_ROLE: QByteArray(b"iconGlyph"),
-        }
-
-    def rows(self) -> List[dict]:
-        return [
-            {
-                "itemId": self.data(self.index(row, 0), self.ITEM_ID_ROLE),
-                "title": self.data(self.index(row, 0), self.TITLE_ROLE),
-                "active": self.data(self.index(row, 0), self.ACTIVE_ROLE),
-                "viewVisible": self.data(self.index(row, 0), self.VIEW_VISIBLE_ROLE),
-                "iconGlyph": self.data(self.index(row, 0), self.ICON_ROLE),
-            }
-            for row in range(self.rowCount())
-        ]
-
-    def refresh(self) -> None:
-        self.beginResetModel()
-        self.endResetModel()
-
-    def set_layout(self, layout: DockLayout) -> None:
-        self.beginResetModel()
-        self._layout = layout
-        self.endResetModel()
-
-
 class WorkbenchModel(QObject):
     """Small Qt adapter that keeps workbench tabs backed by ``DockLayout``."""
 
     sidebarTabsChanged = Signal()
-    sidebarActivitiesChanged = Signal()
     secondaryTabsChanged = Signal()
     editorTabsChanged = Signal()
     editorTreeChanged = Signal()
     panelTabsChanged = Signal()
     hiddenViewsChanged = Signal()
-    catalogOrderChanged = Signal()
     itemActionTriggered = Signal(str, str, str)
     itemPaneNavigationRequested = Signal(str, str, int, str, str)
     floatingGroupsChanged = Signal()
@@ -267,8 +178,6 @@ class WorkbenchModel(QObject):
     panelPositionChanged = Signal()
     panelAlignmentChanged = Signal()
     panelMaximizedChanged = Signal()
-    activityBarVisibleChanged = Signal()
-    activityBarPositionChanged = Signal()
     sidebarPositionChanged = Signal()
     outerLayoutChanged = Signal()
     activeSidebarTitleChanged = Signal()
@@ -289,7 +198,6 @@ class WorkbenchModel(QObject):
         }
         self._floating_groups = {}
         self._hidden_items = set()
-        self._catalog_order = list(VIEW_CATALOG)
         self._group_ids = {"sidebar": "main", "secondary": "main", "editor": "main", "panel": "main"}
         self._visible = {"sidebar": True, "secondary": False, "panel": True}
         self._panel_position = "bottom"
@@ -299,38 +207,33 @@ class WorkbenchModel(QObject):
         self._centered_editor_layout = False
         self._compact_mode = False
         self._maximized_editor_group_id = ""
-        self._activity_bar_visible = True
-        self._activity_bar_position = "left"
         self._sidebar_position = "left"
         self._sidebar_width = 250.0
         self._secondary_width = 250.0
         self._panel_height = 210.0
         self._panel_width = 320.0
         self._add_items("sidebar", [
-            DockItem("explorer", "Explorer", min_width=180, icon="▣", content="Explorer file tree"),
-            DockItem("search", "Search", min_width=180, icon="⌕", content="Search results"),
+            DockItem("explorer", "Sidebar Tab 1", min_width=180),
+            DockItem("search", "Sidebar Tab 2", min_width=180),
             DockItem(
-                "source-control", "Source Control", min_width=180, icon="⑂",
-                content="Source control changes",
+                "source-control", "Sidebar Tab 3", min_width=180,
             ),
         ])
         self._add_items("editor", [
             DockItem(
-                "welcome", "Welcome", min_width=320, min_height=220,
-                icon="⌂", content="Welcome to QMLDockingEngine.",
+                "welcome", "Editor Tab 1", min_width=320, min_height=220,
             ),
             DockItem(
-                "readme", "README.md", min_width=280, min_height=180,
-                icon="▤", content="Project documentation content", supports_split=True,
+                "readme", "Editor Tab 2", min_width=280, min_height=180,
+                supports_split=True,
             ),
         ])
         self._add_items("panel", [
             DockItem(
-                "terminal", "Terminal", min_width=180, min_height=100,
-                icon=">_", content="Terminal output",
+                "terminal", "Panel Tab 1", min_width=180, min_height=100,
             ),
-            DockItem("output", "Output", min_width=180, min_height=100, icon="▤", content="Output log"),
-            DockItem("problems", "Problems", min_width=180, min_height=100, icon="!", content="No problems"),
+            DockItem("output", "Panel Tab 2", min_width=180, min_height=100),
+            DockItem("problems", "Panel Tab 3", min_width=180, min_height=100),
         ])
         self._workbench_layout = WorkbenchLayout.from_preferences(
             self._layouts,
@@ -345,9 +248,6 @@ class WorkbenchModel(QObject):
             region: DockTabListModel(layout, self._group_ids[region], self._hidden_items, self)
             for region, layout in self._layouts.items()
         }
-        self._sidebar_activities = DockActivityListModel(
-            self._layouts["sidebar"], self._hidden_items, self
-        )
 
     def _add_items(self, region: str, items: List[DockItem]) -> None:
         layout = self._layouts[region]
@@ -384,13 +284,31 @@ class WorkbenchModel(QObject):
         if was_hidden:
             self.hiddenViewsChanged.emit()
 
+    @staticmethod
+    def _neutralize_legacy_default_labels(layout: DockLayout) -> None:
+        for item_id, (old_title, old_content, old_icon, new_title) in LEGACY_DEFAULT_ITEM_LABELS.items():
+            item = layout.items.get(item_id)
+            if (
+                item is not None
+                and item.title == old_title
+                and item.content in ("", old_content)
+                and item.icon in ("", old_icon)
+            ):
+                item.title = new_title
+                item.content = ""
+                item.icon = ""
+        for item in layout.items.values():
+            catalog_id = item.metadata.get("catalog_view_id")
+            legacy = LEGACY_CATALOG_ITEMS.get(catalog_id)
+            if legacy and (item.title, item.content, item.icon) == legacy:
+                item.title = "Dock Item"
+                item.content = ""
+                item.icon = ""
+                item.metadata.pop("catalog_view_id", None)
+
     @Property(QObject, notify=sidebarTabsChanged)
     def sidebarTabs(self) -> QObject:
         return self._tab_models["sidebar"]
-
-    @Property(QObject, notify=sidebarActivitiesChanged)
-    def sidebarActivities(self) -> QObject:
-        return self._sidebar_activities
 
     @Property(QObject, notify=secondaryTabsChanged)
     def secondaryTabs(self) -> QObject:
@@ -581,9 +499,6 @@ class WorkbenchModel(QObject):
             return []
         return self._tab_models[region].rows()
 
-    def sidebarActivityRows(self) -> List[dict]:
-        return self._sidebar_activities.rows()
-
     @Property(bool, notify=sidebarVisibleChanged)
     def sidebarVisible(self) -> bool:
         return self._visible["sidebar"]
@@ -640,14 +555,6 @@ class WorkbenchModel(QObject):
     def maximizedEditorGroupId(self) -> str:
         return self._maximized_editor_group_id
 
-    @Property(bool, notify=activityBarVisibleChanged)
-    def activityBarVisible(self) -> bool:
-        return self._activity_bar_visible
-
-    @Property(str, notify=activityBarPositionChanged)
-    def activityBarPosition(self) -> str:
-        return self._activity_bar_position
-
     @Property(str, notify=sidebarPositionChanged)
     def sidebarPosition(self) -> str:
         return self._sidebar_position
@@ -691,42 +598,9 @@ class WorkbenchModel(QObject):
             )
         return json.dumps(floating_groups, sort_keys=True)
 
-    @Property(str, notify=catalogOrderChanged)
-    def viewCatalogJson(self) -> str:
-        return json.dumps(
-            [
-                {"viewId": view_id, "title": VIEW_CATALOG[view_id]["title"]}
-                for view_id in self._catalog_order
-            ],
-            sort_keys=True,
-        )
-
-    @Slot(str, int, result=bool)
-    def moveCatalogView(self, view_id: str, index: int) -> bool:
-        if (
-            view_id not in self._catalog_order
-            or isinstance(index, bool)
-            or not isinstance(index, int)
-            or index < 0
-            or index >= len(self._catalog_order)
-        ):
-            return False
-        old_index = self._catalog_order.index(view_id)
-        if old_index == index:
-            return True
-        self._catalog_order.pop(old_index)
-        self._catalog_order.insert(index, view_id)
-        self.catalogOrderChanged.emit()
-        return True
-
     @Property("QStringList", notify=outerLayoutChanged)
     def outerRegions(self) -> List[str]:
-        regions = list(self._workbench_layout.outer_region_order)
-        if self._activity_bar_visible and self._activity_bar_position == "left":
-            regions.insert(0, "activity-left")
-        if self._activity_bar_visible and self._activity_bar_position == "right":
-            regions.append("activity-right")
-        return regions
+        return list(self._workbench_layout.outer_region_order)
 
     @Property("QStringList", notify=panelPositionChanged)
     def centerRegions(self) -> List[str]:
@@ -1017,7 +891,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, bool, result=bool)
     def setItemVisible(self, region: str, item_id: str, visible: bool) -> bool:
-        """Hide/show a dock item without removing it from its group or catalog."""
+        """Hide/show a dock item without removing it from its group or identity."""
         if region not in self._layouts or type(visible) is not bool:
             return False
         layout = self._layouts[region]
@@ -1050,56 +924,26 @@ class WorkbenchModel(QObject):
         self.hiddenViewsChanged.emit()
         return True
 
-    @Slot(str, str, str, result=bool)
-    def openCatalogView(self, region: str, group_id: str, view_id: str) -> bool:
-        """Open a catalog view in a group, moving an existing instance if needed."""
-        if region not in self._layouts or view_id not in VIEW_CATALOG:
-            return False
-        target_layout = self._layouts[region]
-        try:
-            target_group = target_layout._find_group(group_id)
-        except ValueError:
-            return False
-
-        descriptor = VIEW_CATALOG[view_id]
-        title = descriptor["title"]
-        for source_region, source_layout in self._layouts.items():
-            if view_id not in source_layout.items:
-                continue
-            source_group = source_layout._find_item_group(view_id)
-            if view_id in self._hidden_items:
-                self.setItemVisible(source_region, view_id, True)
-            if source_region == region and source_group.id == target_group.id:
-                return self.selectRegionGroupItem(region, group_id, view_id)
-            return self.dockItemToGroup(source_region, view_id, region, group_id, "", False)
-
-        try:
-            target_layout.add_item(
-                DockItem(view_id, **descriptor),
-                group_id,
-            )
-        except ValueError:
-            return False
-        self._emit_region_changed(region)
-        return True
-
-    @Slot(str, str, str, result=bool)
-    @Slot(str, str, str, str, bool, float, float, result=bool)
-    def openCatalogViewBeside(
+    @Slot(str, str, str, str, result=bool)
+    @Slot(str, str, str, str, str, bool, float, float, result=bool)
+    def addRegionGroupItemBeside(
         self,
         region: str,
         group_id: str,
-        view_id: str,
+        item_id: str,
+        title: str,
         orientation: str = "horizontal",
         before: bool = False,
         target_width: float = 0,
         target_height: float = 0,
     ) -> bool:
-        """Create a neighboring editor group with a catalog view, retaining current tabs."""
+        """Add a generic dock item in a neighboring editor group."""
         if (
             region != "editor"
-            or view_id not in VIEW_CATALOG
+            or not isinstance(title, str)
+            or not title.strip()
             or orientation not in ("horizontal", "vertical")
+            or type(before) is not bool
         ):
             return False
         layout = self._layouts[region]
@@ -1110,19 +954,18 @@ class WorkbenchModel(QObject):
         if not group.items:
             return False
 
-        item_id = view_id
+        title = title.strip()
+        if not item_id:
+            item_id = "view-{}".format(uuid.uuid4())
+            existing_titles = {item.title for item in layout.items.values()}
+            base_title = title
+            suffix = 2
+            while title in existing_titles:
+                title = "{} {}".format(base_title, suffix)
+                suffix += 1
         if any(item_id in region_layout.items for region_layout in self._layouts.values()):
-            item_id = "{}-beside-{}".format(view_id, uuid.uuid4())
-        descriptor = VIEW_CATALOG[view_id]
-        item = DockItem(
-            item_id,
-            descriptor["title"],
-            min_width=descriptor["min_width"],
-            min_height=descriptor["min_height"],
-            metadata={"catalog_view_id": view_id},
-            icon=descriptor["icon"],
-            content=descriptor["content"],
-        )
+            return False
+        item = DockItem(item_id, title, min_width=180, min_height=120)
         if not self._region_group_drop_fits(
             layout, group, group, item, orientation, target_width, target_height
         ):
@@ -1521,10 +1364,6 @@ class WorkbenchModel(QObject):
         self._layouts[target_region] = target_copy
         self._tab_models[source_region].set_layout(source_copy)
         self._tab_models[target_region].set_layout(target_copy)
-        if source_region == "sidebar":
-            self._sidebar_activities.set_layout(source_copy)
-        elif target_region == "sidebar":
-            self._sidebar_activities.set_layout(target_copy)
         if target_region in self._visible:
             self.setRegionVisible(target_region, True)
         self._workbench_layout.validate()
@@ -1566,8 +1405,6 @@ class WorkbenchModel(QObject):
 
         self._layouts[region] = source_copy
         self._tab_models[region].set_layout(source_copy)
-        if region == "sidebar":
-            self._sidebar_activities.set_layout(source_copy)
         self._floating_groups[floating_id] = {
             "source_region": region,
             "source_group_id": group_id,
@@ -1676,8 +1513,6 @@ class WorkbenchModel(QObject):
 
         self._layouts[target_region] = target_copy
         self._tab_models[target_region].set_layout(target_copy)
-        if target_region == "sidebar":
-            self._sidebar_activities.set_layout(target_copy)
         self._floating_groups.pop(floating_id)
         if target_region in self._visible:
             self.setRegionVisible(target_region, True)
@@ -2033,9 +1868,6 @@ class WorkbenchModel(QObject):
         self._normalize_visible_selection(self._layouts[region])
         self._sync_region_base_group(region)
         self._tab_models[region].refresh()
-        if region == "sidebar":
-            self._sidebar_activities.refresh()
-            self.sidebarActivitiesChanged.emit()
         for signal in signals[region]:
             signal.emit()
         tree_signals[region].emit()
@@ -2141,23 +1973,6 @@ class WorkbenchModel(QObject):
             "panel": self.panelVisibleChanged,
         }
         signals[region].emit()
-
-    @Slot(bool)
-    def setActivityBarVisible(self, visible: bool) -> None:
-        visible = bool(visible)
-        if self._activity_bar_visible == visible:
-            return
-        self._activity_bar_visible = visible
-        self.activityBarVisibleChanged.emit()
-        self.outerLayoutChanged.emit()
-
-    @Slot(str)
-    def setActivityBarPosition(self, position: str) -> None:
-        if position not in ("left", "right") or position == self._activity_bar_position:
-            return
-        self._activity_bar_position = position
-        self.activityBarPositionChanged.emit()
-        self.outerLayoutChanged.emit()
 
     @Slot(str)
     def setSidebarPosition(self, position: str) -> None:
@@ -2316,16 +2131,11 @@ class WorkbenchModel(QObject):
                     for floating_id, floating in self._floating_groups.items()
                 ],
                 "hidden_items": sorted(self._hidden_items),
-                "catalog_order": list(self._catalog_order),
                 "visibility": dict(self._visible),
                 "panel_position": self._panel_position,
                 "panel_alignment": self._panel_alignment,
                 "panel_maximized": self._panel_maximized,
                 "sidebar_position": self._sidebar_position,
-                "activity_bar": {
-                    "visible": self._activity_bar_visible,
-                    "position": self._activity_bar_position,
-                },
                 "sizes": {
                     "sidebar_width": self._sidebar_width,
                     "secondary_width": self._secondary_width,
@@ -2350,9 +2160,9 @@ class WorkbenchModel(QObject):
             sizes = data["sizes"]
             expected_regions = set(self._layouts)
             version = data.get("version")
+            source_version = version
             migrate_layout_tree = False
             migrate_hidden_items = False
-            migrate_catalog_order = False
             if version == 1:
                 if not isinstance(regions, dict) or set(regions) != {"sidebar", "editor", "panel"}:
                     return False
@@ -2381,7 +2191,6 @@ class WorkbenchModel(QObject):
                 data["panel_maximized"] = False
                 version = 5
             if version == 5:
-                data["activity_bar"] = {"visible": True, "position": "left"}
                 version = 6
             if version == 6:
                 data["sidebar_position"] = "left"
@@ -2393,12 +2202,16 @@ class WorkbenchModel(QObject):
                 migrate_hidden_items = True
                 version = 10
             if version == 10:
-                migrate_catalog_order = True
                 version = 11
             if version == 11:
                 version = 12
             if version == 12:
                 data["floating_groups"] = []
+                version = 13
+            if version == 13:
+                # Drop the obsolete fixed view catalog and Activity Bar preferences.
+                data.pop("catalog_order", None)
+                data.pop("activity_bar", None)
                 version = WORKBENCH_SCHEMA_VERSION
             if version != WORKBENCH_SCHEMA_VERSION:
                 return False
@@ -2420,7 +2233,6 @@ class WorkbenchModel(QObject):
             panel_alignment = data["panel_alignment"]
             panel_maximized = data["panel_maximized"]
             sidebar_position = data["sidebar_position"]
-            activity_bar = data["activity_bar"]
             if panel_position not in ("bottom", "top", "left", "right"):
                 return False
             if panel_alignment not in ("center", "justify", "left", "right"):
@@ -2431,10 +2243,6 @@ class WorkbenchModel(QObject):
                 return False
             if sidebar_position not in ("left", "right"):
                 return False
-            if not isinstance(activity_bar, dict) or set(activity_bar) != {"visible", "position"}:
-                return False
-            if type(activity_bar["visible"]) is not bool or activity_bar["position"] not in ("left", "right"):
-                return False
             if (
                 not self._valid_dimension(sidebar_width, 120)
                 or not self._valid_dimension(secondary_width, 120)
@@ -2444,6 +2252,9 @@ class WorkbenchModel(QObject):
                 return False
 
             layouts = {region: DockLayout.from_dict(regions[region]) for region in expected_regions}
+            if type(source_version) is int and source_version <= 13:
+                for layout in layouts.values():
+                    self._neutralize_legacy_default_labels(layout)
             all_item_ids = [item_id for layout in layouts.values() for item_id in layout.items]
             if len(all_item_ids) != len(set(all_item_ids)):
                 return False
@@ -2473,6 +2284,8 @@ class WorkbenchModel(QObject):
                 ):
                     return False
                 floating_layout = DockLayout.from_dict(entry["layout"])
+                if type(source_version) is int and source_version <= 13:
+                    self._neutralize_legacy_default_labels(floating_layout)
                 if not isinstance(floating_layout.root, GroupNode) or not floating_layout.root.items:
                     return False
                 if set(floating_layout.items).intersection(all_item_ids):
@@ -2500,18 +2313,6 @@ class WorkbenchModel(QObject):
                 ):
                     return False
                 hidden_items = set(raw_hidden_items)
-            if migrate_catalog_order:
-                catalog_order = list(VIEW_CATALOG)
-            else:
-                catalog_order = data["catalog_order"]
-                if (
-                    not isinstance(catalog_order, list)
-                    or any(not isinstance(view_id, str) for view_id in catalog_order)
-                    or len(catalog_order) != len(VIEW_CATALOG)
-                    or len(catalog_order) != len(set(catalog_order))
-                    or set(catalog_order) != set(VIEW_CATALOG)
-                ):
-                    return False
             for layout in layouts.values():
                 layout.validate()
             if sidebar_width < max(
@@ -2557,12 +2358,10 @@ class WorkbenchModel(QObject):
             self.maximizedEditorGroupChanged.emit()
         self._hidden_items.clear()
         self._hidden_items.update(hidden_items)
-        self._catalog_order = list(catalog_order)
         for layout in layouts.values():
             self._normalize_visible_selection(layout)
         for region, layout in layouts.items():
             self._tab_models[region].set_layout(layout)
-        self._sidebar_activities.set_layout(layouts["sidebar"])
         for region in layouts:
             self._sync_region_base_group(region)
         self._visible = dict(visibility)
@@ -2570,8 +2369,6 @@ class WorkbenchModel(QObject):
         self._panel_alignment = panel_alignment
         self._panel_maximized = panel_maximized
         self._sidebar_position = sidebar_position
-        self._activity_bar_visible = activity_bar["visible"]
-        self._activity_bar_position = activity_bar["position"]
         self._sidebar_width = float(sidebar_width)
         self._secondary_width = float(secondary_width)
         self._panel_height = float(panel_height)
@@ -2590,8 +2387,6 @@ class WorkbenchModel(QObject):
         self.panelPositionChanged.emit()
         self.panelAlignmentChanged.emit()
         self.panelMaximizedChanged.emit()
-        self.activityBarVisibleChanged.emit()
-        self.activityBarPositionChanged.emit()
         self.sidebarPositionChanged.emit()
         self.outerLayoutChanged.emit()
         self.sidebarWidthChanged.emit()
@@ -2602,7 +2397,6 @@ class WorkbenchModel(QObject):
         self.activeEditorTitleChanged.emit()
         self.activePanelTitleChanged.emit()
         self.hiddenViewsChanged.emit()
-        self.catalogOrderChanged.emit()
         return True
 
     @staticmethod

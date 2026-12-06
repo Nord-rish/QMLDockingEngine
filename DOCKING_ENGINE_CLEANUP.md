@@ -1,0 +1,44 @@
+# Docking Engine Scope Cleanup
+
+## Boundary
+
+QMLDockingEngine is a generic docking/layout engine with a small demonstration
+shell. Host applications provide dock-item content and product navigation. This
+list ranks current capabilities by how far they sit from the engine's core; it
+is a scope guide, not authorization to start every item.
+
+## Ranked cleanup points
+
+| # | Current feature area | Why it is outside/at the edge of docking | Cleanup direction | State |
+| --- | --- | --- | --- | --- |
+| 1 | Activity Bar, built-in view catalog/order manager, IDE-named defaults | Activity Bar and fixed Explorer/Search/Source Control/Outline/Timeline/Extensions identities describe a particular IDE shell. Docking frameworks host caller-supplied items instead. | Remove the Activity Bar and fixed catalog/order workflow; use neutral generic demo dock items. Keep generic tab creation, item descriptors, docking targets, and host-supplied items. Migrate old saved activity/catalog fields safely. | Done |
+| 2 | Editor/document semantics: centered editor, preview tabs, split-within-an-item | These alter content/document presentation rather than the arrangement of dock items. | Consider as optional host/demo integrations; keep recursive dock groups and generic tabs/splits. | Not started |
+| 3 | Workbench modes and chrome: Focus/Zen, full screen, status bar | Window modes and status-bar chrome belong to an embedding application, not the dock tree. | Keep only if useful in the demo shell; don't treat them as docking-engine requirements. | Not started |
+| 4 | Presentation preferences: compact density and reduced-motion policy | These are style/platform preferences; the engine should expose transitions/styles that a host may control. | Keep presentation policy out of core model and avoid roadmap expansion here. | Not started |
+| 5 | Persistence policy: workspace/user QSettings selection and preset UI | Layout serialization is core; deciding storage scope, workspace identity, and preset UX is host policy. Named layout snapshots themselves are common docking features. | Separate generic save/restore from app-specific settings and preset UI. | Not started |
+| 6 | IDE-specific region conventions: secondary sidebar opposite primary, panel alignment | Multiple regions and placement are docking behavior; naming/forcing one specific IDE arrangement is host convention. | Keep generic region composition; avoid requiring the VS Code-specific arrangement. | Not started |
+| 7 | File-URL interpretation on external drops | Drop targeting is docking behavior; turning a local URL into an opened file item is host integration. | Keep generic drop payload/target handling; delegate payload interpretation to the host. | Not started |
+
+## Research notes
+
+- [Qt `QDockWidget`](https://doc.qt.io/qt-6/qdockwidget.html) wraps
+  application-provided content and provides movable/closable/floatable behavior,
+  allowed areas, and visibility/floating state.
+- [Qt `QMainWindow`](https://doc.qt.io/qt-6/qmainwindow.html) supplies the
+  central widget plus dock areas, tabification, nesting, split operations,
+  toolbar/status-bar chrome, and `saveState`/`restoreState`.
+- [Qt Advanced Docking System](https://github.com/githubuser0xffff/Qt-Advanced-Docking-System)
+  focuses on nested dock areas, floating/group dragging, auto-hide, cancelable
+  docking, tabs, and layout perspectives; examples attach app-created widgets.
+- [KDDockWidgets](https://kdab.github.io/KDDockWidgets/) describes itself as a
+  customizable docking framework (including QtQuick/QML) with tab/group,
+  floating, constraints, layout persistence, and customizable dock chrome.
+
+Point 1 is complete: the Activity Bar, fixed catalog/order state, and product-
+named initial tab labels are gone. Stable internal IDs remain to preserve saved
+layout references; old default and catalog-placeholder labels are normalized
+during migration and obsolete shell fields are discarded.
+
+The common product boundary is dock-item/layout mechanics versus host-provided
+content and application navigation. These references are behavioral research;
+QMLDockingEngine remains its own implementation.
