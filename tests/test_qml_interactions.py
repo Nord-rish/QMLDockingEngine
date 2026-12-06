@@ -207,6 +207,42 @@ class QmlDockingInteractionTests(unittest.TestCase):
         click(first_tab)
         self.assertEqual(self.workbench.activeSidebarTitle, "New View")
 
+    def test_dynamic_model_updates_and_restore_rebuild_tabs_without_stale_nodes(self):
+        default = self.workbench.serializeLayout()
+        self.assertTrue(self.workbench.addRegionGroupItem("editor", "main", "", "Temporary"))
+        temporary_id = next(
+            item_id for item_id, item in self.workbench._layouts["editor"].items.items()
+            if item.title == "Temporary"
+        )
+        QTest.qWait(40)
+        self.assertEqual(
+            sum(item.objectName() == "dock-tab-editor-" + temporary_id for item in self._visual_items()),
+            1,
+        )
+        self.assertTrue(self.workbench.closeRegionGroupItem("editor", "main", temporary_id))
+        QTest.qWait(40)
+        self.assertFalse(any(
+            item.objectName() == "dock-tab-editor-" + temporary_id for item in self._visual_items()
+        ))
+
+        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        nested_state = self.workbench.serializeLayout()
+        self.assertTrue(self.workbench.restoreLayout(default))
+        QTest.qWait(60)
+        names = [item.objectName() for item in self._visual_items()]
+        editor_tabs = [name for name in names if name.startswith("dock-tab-editor-")]
+        self.assertCountEqual(editor_tabs, ["dock-tab-editor-welcome", "dock-tab-editor-readme"])
+        self.assertFalse(any(name.startswith("editor-group-editor-") for name in names))
+
+        self.assertTrue(self.workbench.restoreLayout(nested_state))
+        QTest.qWait(60)
+        layout = self.workbench._layouts["editor"]
+        nested_group = layout._find_item_group("readme")
+        self.assertEqual(
+            sum(item.objectName() == "editor-group-" + nested_group.id for item in self._visual_items()),
+            1,
+        )
+
     def test_empty_root_group_remains_a_drop_target_and_can_reopen_a_catalog_view(self):
         layout = self.workbench._layouts["editor"]
         for item_id in list(layout.items):
@@ -946,6 +982,37 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.qWait(60)
         self.assertEqual(json.loads(self.workbench.floatingGroupsJson), [])
         self.assertIn("readme", self.workbench._layouts["editor"].items)
+
+    def test_restored_floating_group_creates_one_native_window_and_docks_back(self):
+        floating_workbench = WorkbenchModel()
+        floating_workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        source_group = floating_workbench._layouts["editor"]._find_item_group("readme")
+        floating_id = floating_workbench.detachRegionGroup("editor", source_group.id, 100, 120)
+        self.assertTrue(floating_id)
+        saved = floating_workbench.serializeLayout()
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(saved))
+        self._close_workbench()
+        self._open_workbench(restored)
+        QTest.qWait(80)
+        windows = [
+            item for item in QGuiApplication.topLevelWindows()
+            if item.objectName() == "floating-window-" + floating_id
+        ]
+        self.assertEqual(len(windows), 1)
+        dock_back = windows[0].findChild(QQuickItem, "dock-back-floating-" + floating_id)
+        self.assertIsNotNone(dock_back)
+        position = dock_back.mapToScene(QPointF(dock_back.width() / 2, dock_back.height() / 2))
+        QTest.mouseClick(windows[0], Qt.LeftButton, Qt.NoModifier, position.toPoint())
+        QTest.qWait(80)
+
+        self.assertEqual(json.loads(restored.floatingGroupsJson), [])
+        self.assertIn("readme", restored._layouts["editor"].items)
+        self.assertFalse(any(
+            item.objectName() == "floating-window-" + floating_id
+            for item in QGuiApplication.topLevelWindows()
+        ))
 
     def test_escape_cancels_whole_group_drag_without_mutation(self):
         self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)

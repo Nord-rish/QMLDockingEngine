@@ -2582,6 +2582,7 @@ class WorkbenchModel(QObject):
         self.panelTabsChanged.emit()
         self.sidebarTreeChanged.emit()
         self.secondaryTreeChanged.emit()
+        self.editorTreeChanged.emit()
         self.panelTreeChanged.emit()
         self.sidebarVisibleChanged.emit()
         self.secondaryVisibleChanged.emit()

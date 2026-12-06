@@ -14,7 +14,7 @@ Groups expose a **+** control for creating dynamic tabs with unique identities.
 split tree; core schema is version 6 and the workbench persistence schema is version 13.
 
 Latest verification on Windows: `.\.venv\Scripts\python.exe -m unittest discover
--s tests -v` passes all 156 tests. `.\.venv\Scripts\python.exe -m compileall -q
+-s tests -v` passes all 158 tests. `.\.venv\Scripts\python.exe -m compileall -q
 src tests` also passes. The QML tests use the offscreen Qt platform and may
 print harmless `propagateSizeHints` notices.
 
@@ -224,8 +224,13 @@ Implemented **Tear-off/Floating Windows**. Dragging a dock group beyond the
 workbench creates a native window, preserving tabs and active selection. Floating
 groups and bounds persist, while Dock Back or closing the window re-docks them.
 
+Completed **QML Integration Tests** for dynamic restore and floating-window
+lifecycle. Restoring a simpler editor tree now refreshes the editor-tree notify
+signal, removing stale split-group components; restored float state creates one
+native window and re-docks cleanly.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next P1 item is **QML integration
-tests**, broadening stale/duplicate view checks across dynamic model updates and
-floating-window lifecycle. Do not start it or another feature until the user
-confirms the next scope.
+validation is still outstanding. The recommended next P1 item is **Secondary side
+bar**, completing independent view lifecycle and group behavior for the opposite
+side region. Do not start it or another feature until the user confirms the next
+scope.
