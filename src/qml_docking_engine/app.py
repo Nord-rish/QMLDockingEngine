@@ -12,6 +12,7 @@ from .persistence import restore_layout, save_layout as save_workbench_layout
 from .presets import LayoutPresetStore
 from .motion import system_prefers_reduced_motion
 from .workspace_explorer import WorkspaceExplorerModel
+from .workspace_search import WorkspaceSearchModel
 
 
 def main() -> int:
@@ -32,6 +33,7 @@ def main() -> int:
     engine = QQmlApplicationEngine()
     workbench = WorkbenchModel()
     workspace_explorer = WorkspaceExplorerModel(args.workspace)
+    workspace_search = WorkspaceSearchModel(args.workspace)
     settings = QSettings()
     restore_layout(settings, workbench, args.workspace)
     presets = LayoutPresetStore(settings, args.workspace)
@@ -46,6 +48,7 @@ def main() -> int:
     app.aboutToQuit.connect(save_layout)
     engine.rootContext().setContextProperty("workbench", workbench)
     engine.rootContext().setContextProperty("workspaceExplorer", workspace_explorer)
+    engine.rootContext().setContextProperty("workspaceSearch", workspace_search)
     engine.rootContext().setContextProperty("presets", presets)
     engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
 

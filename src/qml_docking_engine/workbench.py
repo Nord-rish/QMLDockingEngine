@@ -253,6 +253,7 @@ class WorkbenchModel(QObject):
     catalogOrderChanged = Signal()
     itemActionTriggered = Signal(str, str, str)
     itemPaneNavigationRequested = Signal(str, str, int, str, str)
+    editorNavigationRequested = Signal(str, int)
     floatingGroupsChanged = Signal()
     sidebarTreeChanged = Signal()
     secondaryTreeChanged = Signal()
@@ -1013,6 +1014,20 @@ class WorkbenchModel(QObject):
         except ValueError:
             return False
         self._emit_region_changed(region)
+        return True
+
+    @Slot(str, int, result=bool)
+    def openSearchResult(self, file_url: str, line_number: int) -> bool:
+        """Open a search result and notify editor hosts of its requested line."""
+        if type(line_number) is not int or line_number < 1:
+            return False
+        url = QUrl(file_url)
+        if not url.isValid() or url.scheme().lower() != "file":
+            return False
+        path = os.path.realpath(url.toLocalFile())
+        if not path or not self.openDroppedFile("editor", self.editorGroupId, file_url):
+            return False
+        self.editorNavigationRequested.emit(path, line_number)
         return True
 
     @Slot(str, str, bool, result=bool)
