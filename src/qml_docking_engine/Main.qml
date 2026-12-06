@@ -1448,75 +1448,6 @@ ApplicationWindow {
     }
 
     Component {
-        id: sourceControlContentComponent
-        ColumnLayout {
-            objectName: "workspace-source-control-content"
-            anchors.fill: parent
-            anchors.margins: 8
-            spacing: 6
-
-            RowLayout {
-                Layout.fillWidth: true
-                Label {
-                    Layout.fillWidth: true
-                    text: "SOURCE CONTROL"
-                    color: "#bbbbbb"
-                    font.bold: true
-                    font.pixelSize: 11
-                    Accessible.name: "Source Control"
-                }
-                ToolButton {
-                    objectName: "source-control-refresh-button"
-                    text: "↻"
-                    Accessible.name: "Refresh source control status"
-                    enabled: workspaceGit && workspaceGit.rootPath.length > 0
-                    onClicked: workspaceGit.refresh()
-                }
-            }
-
-            Label {
-                objectName: "source-control-status"
-                Layout.fillWidth: true
-                text: workspaceGit
-                      ? (workspaceGit.errorMessage.length > 0
-                         ? workspaceGit.errorMessage : workspaceGit.status)
-                      : "Source Control is unavailable."
-                color: "#999999"
-                wrapMode: Text.Wrap
-                Accessible.name: text
-            }
-
-            ListView {
-                id: sourceControlChanges
-                objectName: "source-control-changes"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                visible: workspaceGit && workspaceGit.resultCount > 0
-                model: workspaceGit
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                delegate: ItemDelegate {
-                    required property int index
-                    required property string relativePath
-                    required property string statusCode
-                    required property string summary
-                    required property string fileUrl
-                    required property bool canOpen
-                    width: sourceControlChanges.width
-                    height: implicitHeight
-                    enabled: canOpen
-                    text: summary + "  " + relativePath
-                    Accessible.name: summary + " file " + relativePath
-                    objectName: "source-control-change-" + index
-                    onClicked: workbench.openDroppedFile(
-                        "editor", workbench.editorGroupId, fileUrl
-                    )
-                }
-            }
-        }
-    }
-
-    Component {
         id: editorGroupComponent
         Rectangle {
             id: editorGroup
@@ -1647,18 +1578,10 @@ ApplicationWindow {
                                 editorGroup.nodeData.activeItemId === "search"
                         sourceComponent: searchContentComponent
                     }
-                    Loader {
-                        objectName: "source-control-content-loader-" + editorGroup.dockGroupId
-                        anchors.fill: parent
-                        active: editorGroup.region === "sidebar" && editorGroup.nodeData &&
-                                editorGroup.nodeData.activeItemId === "source-control"
-                        sourceComponent: sourceControlContentComponent
-                    }
                     Column {
                         visible: !(editorGroup.region === "sidebar" && editorGroup.nodeData &&
                                    (editorGroup.nodeData.activeItemId === "explorer" ||
-                                    editorGroup.nodeData.activeItemId === "search" ||
-                                    editorGroup.nodeData.activeItemId === "source-control")) &&
+                                    editorGroup.nodeData.activeItemId === "search")) &&
                                  (editorGroup.region !== "editor" || !editorGroup.nodeData ||
                                   !editorGroup.nodeData.activeSupportsSplit ||
                                   editorGroup.nodeData.activeSplitMode === "none")

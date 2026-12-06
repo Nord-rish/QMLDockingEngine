@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import tempfile
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -30,7 +29,6 @@ from qml_docking_engine.presets import LayoutPresetStore
 from qml_docking_engine.workbench import WorkbenchModel
 from qml_docking_engine.workspace_explorer import WorkspaceExplorerModel
 from qml_docking_engine.workspace_search import WorkspaceSearchModel
-from qml_docking_engine.workspace_git import WorkspaceGitStatusModel
 
 
 QML_PATH = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
@@ -56,12 +54,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self._settings_directory.cleanup()
 
     def _open_workbench(
-        self,
-        workbench=None,
-        reduced_motion=False,
-        workspace_explorer=None,
-        workspace_search=None,
-        workspace_git=None,
+        self, workbench=None, reduced_motion=False, workspace_explorer=None, workspace_search=None
     ):
         self.workbench = workbench or WorkbenchModel()
         self.engine = QQmlApplicationEngine()
@@ -73,10 +66,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.engine.rootContext().setContextProperty(
             "workspaceSearch",
             WorkspaceSearchModel() if workspace_search is None else workspace_search,
-        )
-        self.engine.rootContext().setContextProperty(
-            "workspaceGit",
-            WorkspaceGitStatusModel() if workspace_git is None else workspace_git,
         )
         self.engine.rootContext().setContextProperty("presets", self.presets)
         self.engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
@@ -684,60 +673,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.qWait(30)
         self.assertEqual(search_model.resultCount, 0)
         self.assertEqual(search_model.status, "0 matches")
-
-    def test_source_control_shows_git_changes_and_opens_existing_files(self):
-        workspace_directory = tempfile.TemporaryDirectory()
-        self.addCleanup(workspace_directory.cleanup)
-        root = Path(workspace_directory.name)
-
-        def git(*arguments):
-            return subprocess.run(
-                ["git", "-C", str(root), *arguments],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=True,
-            )
-
-        git("init", "--quiet")
-        tracked = root / "tracked.py"
-        tracked.write_text("before\n", encoding="utf-8")
-        git("add", "tracked.py")
-        git(
-            "-c", "user.name=Workbench Tests", "-c", "user.email=tests@example.invalid",
-            "commit", "--quiet", "-m", "initial",
-        )
-        tracked.write_text("after\n", encoding="utf-8")
-
-        workbench = self.workbench
-        self.assertTrue(workbench.selectItem("sidebar", "source-control"))
-        git_status = WorkspaceGitStatusModel(str(root))
-        self._close_workbench()
-        self._open_workbench(workbench, workspace_git=git_status)
-
-        self.assertEqual(git_status.status, "1 changed file")
-        row = next(
-            index for index in range(git_status.rowCount())
-            if git_status.data(git_status.index(index, 0), git_status.RelativePathRole)
-            == "tracked.py"
-        )
-        change = self._item("source-control-change-" + str(row))
-        self.assertIn("Modified", change.property("text"))
-        point = change.mapToScene(QPointF(change.width() / 2, change.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
-        QTest.qWait(40)
-        self.assertEqual(workbench.activeEditorTitle, "tracked.py")
-
-        (root / "new file.txt").write_text("untracked\n", encoding="utf-8")
-        refresh = self._item("source-control-refresh-button")
-        point = refresh.mapToScene(QPointF(refresh.width() / 2, refresh.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
-        QTest.qWait(40)
-        self.assertEqual(git_status.resultCount, 2)
-        self.assertTrue(any(
-            git_status.data(git_status.index(index, 0), git_status.RelativePathRole)
-            == "new file.txt"
-            for index in range(git_status.rowCount())
-        ))
 
     def test_keyboard_focus_navigation_and_tab_reorder(self):
         workbench = self.workbench
