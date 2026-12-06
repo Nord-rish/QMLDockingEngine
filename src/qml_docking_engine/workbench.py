@@ -260,6 +260,7 @@ class WorkbenchModel(QObject):
     secondaryVisibleChanged = Signal()
     panelVisibleChanged = Signal()
     focusModeChanged = Signal()
+    centeredEditorLayoutChanged = Signal()
     maximizedEditorGroupChanged = Signal()
     panelPositionChanged = Signal()
     panelAlignmentChanged = Signal()
@@ -292,6 +293,7 @@ class WorkbenchModel(QObject):
         self._panel_alignment = "center"
         self._panel_maximized = False
         self._focus_mode = False
+        self._centered_editor_layout = False
         self._maximized_editor_group_id = ""
         self._activity_bar_visible = True
         self._activity_bar_position = "left"
@@ -621,6 +623,10 @@ class WorkbenchModel(QObject):
     @Property(bool, notify=focusModeChanged)
     def focusMode(self) -> bool:
         return self._focus_mode
+
+    @Property(bool, notify=centeredEditorLayoutChanged)
+    def centeredEditorLayout(self) -> bool:
+        return self._centered_editor_layout
 
     @Property(str, notify=maximizedEditorGroupChanged)
     def maximizedEditorGroupId(self) -> str:
@@ -2022,6 +2028,14 @@ class WorkbenchModel(QObject):
             return
         self._focus_mode = enabled
         self.focusModeChanged.emit()
+
+    @Slot(bool)
+    def setCenteredEditorLayout(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if self._centered_editor_layout == enabled:
+            return
+        self._centered_editor_layout = enabled
+        self.centeredEditorLayoutChanged.emit()
 
     @Slot(str, result=bool)
     def toggleEditorGroupMaximized(self, group_id: str) -> bool:

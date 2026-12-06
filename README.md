@@ -19,6 +19,8 @@ currently provides:
   visible feedback when a drop is rejected.
 - Tab/Shift+Tab traverse tab controls and group content; Ctrl+W closes the
   focused tab, and Alt+Arrow reorders it while preserving focus.
+- Centered Editor mode constrains editor-group content width without changing
+  dock ownership or saved split dimensions.
 - Versioned layout persistence through `QSettings`, including migration of
   older saved workbench layouts.
 

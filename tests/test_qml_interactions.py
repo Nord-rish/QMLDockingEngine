@@ -304,7 +304,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertIsInstance(layout.root, SplitNode)
 
     def test_view_catalog_order_can_be_changed_in_manage_dialog(self):
-        self.window.resize(1800, self.window.height())
+        self.window.resize(2400, self.window.height())
         QTest.qWait(40)
 
         manage = self._item("manage-view-catalog-button")
@@ -1385,6 +1385,41 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(self.window.visibility(), QWindow.Visibility.Windowed)
         self.assertEqual(self.workbench.serializeLayout(), before)
 
+    def test_centered_editor_layout_constrains_content_without_resizing_docks(self):
+        self.window.resize(2600, self.window.height())
+        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench._layouts["editor"].resize_split(split_id, [0.65, 0.35])
+        self.workbench._emit_region_changed("editor")
+        QTest.qWait(70)
+        group = self._item("editor-group-main")
+        content = self._item("dock-content-editor-main")
+        split_sizes = list(self.workbench._layouts["editor"]._find_split(split_id).sizes)
+        before = self.workbench.serializeLayout()
+        group_width = group.width()
+        sidebar_width = self.workbench.sidebarWidth
+        panel_height = self.workbench.panelHeight
+
+        toggle = self._item("centered-editor-layout-button")
+        position = toggle.mapToScene(QPointF(toggle.width() / 2, toggle.height() / 2))
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+        QTest.qWait(60)
+
+        self.assertTrue(self.workbench.centeredEditorLayout)
+        self.assertEqual(group.width(), group_width)
+        self.assertEqual(content.width(), min(group_width, self.window.property("centeredEditorMaxWidth")))
+        self.assertAlmostEqual(content.x() + content.width() / 2, group.width() / 2, delta=1)
+        self.assertEqual(self.workbench._layouts["editor"]._find_split(split_id).sizes, split_sizes)
+        self.assertEqual(self.workbench.sidebarWidth, sidebar_width)
+        self.assertEqual(self.workbench.panelHeight, panel_height)
+        self.assertEqual(self.workbench.serializeLayout(), before)
+
+        position = toggle.mapToScene(QPointF(toggle.width() / 2, toggle.height() / 2))
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+        QTest.qWait(60)
+        self.assertFalse(self.workbench.centeredEditorLayout)
+        self.assertEqual(content.width(), group.width())
+        self.assertEqual(self.workbench.serializeLayout(), before)
+
     def test_focus_mode_hides_chrome_and_restores_exact_layout(self):
         self.workbench.setRegionVisible("secondary", True)
         self.workbench.setPanelMaximized(True)
@@ -1456,7 +1491,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(self.workbench.serializeLayout(), default)
 
     def test_named_layout_presets_save_restore_and_delete_from_qml(self):
-        self.window.resize(2000, self.window.height())
+        self.window.resize(2600, self.window.height())
         self.workbench.setRegionVisible("secondary", True)
         self.workbench.setPanelPosition("left")
         self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)

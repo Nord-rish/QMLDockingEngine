@@ -930,6 +930,23 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(self.workbench.focusMode)
         self.assertEqual(self.workbench.serializeLayout(), saved)
 
+    def test_centered_editor_layout_is_transient_and_preserves_saved_dimensions(self):
+        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench._layouts["editor"].resize_split(split_id, [0.65, 0.35])
+        saved = self.workbench.serializeLayout()
+        sizes = list(self.workbench._layouts["editor"]._find_split(split_id).sizes)
+        sidebar_width = self.workbench.sidebarWidth
+        panel_height = self.workbench.panelHeight
+
+        self.workbench.setCenteredEditorLayout(True)
+        self.assertTrue(self.workbench.centeredEditorLayout)
+        self.assertEqual(self.workbench.serializeLayout(), saved)
+        self.workbench.setCenteredEditorLayout(False)
+        self.assertFalse(self.workbench.centeredEditorLayout)
+        self.assertEqual(self.workbench._layouts["editor"]._find_split(split_id).sizes, sizes)
+        self.assertEqual(self.workbench.sidebarWidth, sidebar_width)
+        self.assertEqual(self.workbench.panelHeight, panel_height)
+
     def test_reset_layout_restores_default_regions_and_catalog_state(self):
         default = WorkbenchModel().serializeLayout()
         self.workbench.setRegionVisible("secondary", True)

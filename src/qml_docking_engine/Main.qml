@@ -35,6 +35,7 @@ ApplicationWindow {
     property var secondaryTree: workbench ? JSON.parse(workbench.secondaryTreeJson) : null
     property var panelTree: workbench ? JSON.parse(workbench.panelTreeJson) : null
     property int previewCounter: 0
+    property real centeredEditorMaxWidth: 960
     property bool panelHorizontal: workbench && (workbench.panelPosition === "left" || workbench.panelPosition === "right")
     property real panelAlignmentWidthFactor: workbench && workbench.panelPosition === "bottom" && workbench.panelAlignment !== "justify"
                                              ? 0.7 : 1
@@ -846,6 +847,17 @@ ApplicationWindow {
                     onClicked: workbench.setFocusMode(true)
                 }
                 ToolButton {
+                    objectName: "centered-editor-layout-button"
+                    text: "Centered Editor"
+                    checkable: true
+                    checked: workbench && workbench.centeredEditorLayout
+                    Accessible.name: "Centered editor layout"
+                    Accessible.description: checked
+                                             ? "Editor content is width-constrained and centered"
+                                             : "Editor content fills its dock group"
+                    onClicked: workbench.setCenteredEditorLayout(!workbench.centeredEditorLayout)
+                }
+                ToolButton {
                     objectName: "manage-view-catalog-button"
                     text: "Manage Views"
                     Accessible.name: "Manage view catalog order"
@@ -1254,16 +1266,22 @@ ApplicationWindow {
             property string dockGroupId: nodeData ? nodeData.id : ""
             property string dockRegion: region
             property bool dockGroupLocked: nodeData ? nodeData.locked : false
+            property bool centeredContent: region === "editor" && workbench &&
+                                           workbench.centeredEditorLayout
             property Item contentFocusItem: groupContentArea
             property bool bottomPanelAlignment: region === "panel" && workbench &&
                                                 workbench.panelPosition === "bottom" && !workbench.panelMaximized
             property real contentWidth: bottomPanelAlignment && workbench.panelAlignment !== "justify"
-                                        ? width * 0.7 : width
+                                        ? width * 0.7
+                                        : centeredContent ? Math.min(width, window.centeredEditorMaxWidth) : width
             property real dockDropWidth: bottomPanelAlignment ? contentWidth : width
             property var dockDropArea: groupContentArea
-            property real contentX: !bottomPanelAlignment || workbench.panelAlignment === "justify" || workbench.panelAlignment === "left"
-                                    ? 0
-                                    : workbench.panelAlignment === "right" ? width - contentWidth : (width - contentWidth) / 2
+            property real contentX: bottomPanelAlignment
+                                    ? workbench.panelAlignment === "justify" || workbench.panelAlignment === "left"
+                                      ? 0
+                                      : workbench.panelAlignment === "right"
+                                        ? width - contentWidth : (width - contentWidth) / 2
+                                    : centeredContent ? (width - contentWidth) / 2 : 0
             function canSplit(orientation) {
                 return workbench && dockDragState.active && !dockDragState.groupDrag &&
                        dockDragState.sourceItemId !== "" && workbench.canDockItemToGroup(

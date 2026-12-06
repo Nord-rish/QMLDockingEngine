@@ -14,7 +14,7 @@ Groups expose a **+** control for creating dynamic tabs with unique identities.
 split tree; core schema is version 5 and the workbench persistence schema is version 12.
 
 Latest verification on Windows: `.\.venv\Scripts\python.exe -m unittest discover
--s tests -v` passes all 147 tests. `.\.venv\Scripts\python.exe -m compileall -q
+-s tests -v` passes all 149 tests. `.\.venv\Scripts\python.exe -m compileall -q
 src tests` also passes. The QML tests use the offscreen Qt platform and may
 print harmless `propagateSizeHints` notices.
 
@@ -208,7 +208,11 @@ Implemented **Named Presets** with workspace-scoped storage, validated saves,
 restore, and deletion from the Layout Presets dialog. Presets remain separate
 from the startup layout and do not change it unless explicitly restored.
 
+Implemented **Centered Editor Layout** as a transient view mode. It centers and
+constrains editor-group content without changing ownership, split ratios, side
+dimensions, or serialized workbench layout.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next item is P2 **Centered editor
-layout**, centering editor content without changing item ownership or stored
-dimensions. Do not start it or another feature until the user confirms the next scope.
+validation is still outstanding. The recommended next item is P2 **Reduced-motion
+preference**, avoiding layout animation when the system requests reduced motion.
+Do not start it or another feature until the user confirms the next scope.
