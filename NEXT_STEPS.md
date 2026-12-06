@@ -14,7 +14,7 @@ Groups expose a **+** control for creating dynamic tabs with unique identities.
 split tree; core schema is version 6 and the workbench persistence schema is version 13.
 
 Latest verification on Windows: `.\.venv\Scripts\python.exe -m unittest discover
--s tests -v` passes all 160 tests. `.\.venv\Scripts\python.exe -m compileall -q
+-s tests -v` passes all 161 tests. `.\.venv\Scripts\python.exe -m compileall -q
 src tests` also passes. The QML tests use the offscreen Qt platform and may
 print harmless `propagateSizeHints` notices.
 
@@ -241,8 +241,12 @@ Completed **Panel Alignment** through the QML selector. Center, justify, left,
 and right are verified at the bottom; the control hides and alignment is ignored
 when the panel is placed on a side or top.
 
+Completed **Maximize Panel** through the toolbar at all four placements. Tests
+verify the editor presentation is restored, panel dimensions and trees are
+preserved, and only the transient maximize flag changes while expanded.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next P1 item is **Maximize panel**,
-completing toolbar-driven maximize/restore behavior while preserving placement-
-specific dimensions. Do not start it or another feature until the user confirms
-the next scope.
+validation is still outstanding. The recommended next P1 item is **Primary side-bar
+position**, completing left/right reflow while preserving the secondary sidebar's
+opposite placement and independent activity-bar position. Do not start it or
+another feature until the user confirms the next scope.

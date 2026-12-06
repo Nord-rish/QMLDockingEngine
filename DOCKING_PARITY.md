@@ -87,7 +87,7 @@ parity.
 | P1 | Status bar | Reserve a bottom workbench strip that remains separate from dockable panel content. | Done | Fixed-height QML status strip remains outside the dock tree and panel maximize area. |
 | P1 | Panel position | Move the panel region to bottom, top, left, or right. | Done | The QML position selector reflows all four placements while retaining width/height and dock-tree state; integration tests drive the control and round-trip the dimensions. |
 | P1 | Panel alignment | Support center, full-width/justified, left, and right alignment when the panel is at the bottom. | Done | The QML alignment selector drives center/justify/left/right geometry; it hides and is ignored for non-bottom placements. Model and QML tests verify persistence and preserved panel dimensions. |
-| P1 | Maximize panel | Expand the panel into the available workbench content area and restore the previous layout/size. | In progress | Panel fills the center workbench area, hides/restores editor presentation, and preserves placement-specific dimensions; maximized state persists. |
+| P1 | Maximize panel | Expand the panel into the available workbench content area and restore the previous layout/size. | Done | The toolbar maximizes/restores top, bottom, left, and right panels while preserving editor group trees, sidebars, and placement-specific width/height; integration tests verify exact serialized state restoration. |
 | P1 | Primary side-bar position | Move the primary side bar between left and right while preserving the relative placement of the secondary side bar. | In progress | Left/right control reorders the panes; the secondary sidebar stays opposite the primary, with activity-bar placement preserved independently. |
 
 ### 3. Tabs, views, and groups

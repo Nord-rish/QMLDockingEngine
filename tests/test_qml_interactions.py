@@ -1340,21 +1340,73 @@ class QmlDockingInteractionTests(unittest.TestCase):
         workbench.setPanelExtent("height", 260)
         self._close_workbench()
         self._open_workbench(workbench)
+        self.window.resize(2000, self.window.height())
+        QTest.qWait(40)
         editor = self._item("region-editor")
         panel = self._item("region-panel")
         original_height = panel.height()
         self.assertTrue(editor.isVisible())
 
-        self.workbench.setPanelMaximized(True)
+        maximize = self._item("toggle-panel-maximize-button")
+        position = maximize.mapToScene(QPointF(maximize.width() / 2, maximize.height() / 2))
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
         QTest.qWait(50)
         self.assertFalse(editor.isVisible())
         self.assertTrue(panel.isVisible())
         self.assertGreater(panel.height(), original_height)
 
-        self.workbench.setPanelMaximized(False)
+        restore = self._item("toggle-panel-maximize-button")
+        position = restore.mapToScene(QPointF(restore.width() / 2, restore.height() / 2))
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
         QTest.qWait(50)
         self.assertTrue(editor.isVisible())
         self.assertAlmostEqual(panel.height(), original_height, delta=2)
+
+    def test_panel_maximize_toolbar_preserves_editor_and_panel_state_at_all_positions(self):
+        for position_name in ("bottom", "top", "left", "right"):
+            with self.subTest(position=position_name):
+                self._close_workbench()
+                workbench = WorkbenchModel()
+                workbench.setPanelExtent("width", 410)
+                workbench.setPanelExtent("height", 260)
+                workbench.setPanelPosition(position_name)
+                workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+                self._open_workbench(workbench)
+                self.window.resize(2200, 1200)
+                QTest.qWait(70)
+                panel = self._item("region-panel")
+                editor = self._item("region-editor")
+                original_extent = panel.height() if position_name in ("top", "bottom") else panel.width()
+                saved = workbench.serializeLayout()
+                before_data = json.loads(saved)
+
+                button = self._item("toggle-panel-maximize-button")
+                point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
+                QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+                QTest.qWait(60)
+
+                self.assertTrue(workbench.panelMaximized)
+                self.assertFalse(editor.isVisible())
+                self.assertTrue(panel.isVisible())
+                extent = panel.height() if position_name in ("top", "bottom") else panel.width()
+                self.assertGreater(extent, original_extent)
+                during = json.loads(workbench.serializeLayout())
+                self.assertTrue(during["panel_maximized"])
+                during["panel_maximized"] = before_data["panel_maximized"]
+                self.assertEqual(during, before_data)
+
+                restore = self._item("toggle-panel-maximize-button")
+                point = restore.mapToScene(QPointF(restore.width() / 2, restore.height() / 2))
+                QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+                QTest.qWait(60)
+                self.assertFalse(workbench.panelMaximized)
+                self.assertTrue(editor.isVisible())
+                self.assertAlmostEqual(
+                    panel.height() if position_name in ("top", "bottom") else panel.width(),
+                    original_extent,
+                    delta=3,
+                )
+                self.assertEqual(workbench.serializeLayout(), saved)
 
     def test_status_bar_stays_outside_docked_and_maximized_panel(self):
         status = self._item("status-bar")
