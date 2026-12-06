@@ -164,7 +164,7 @@ parity.
 | P1 | Focus/Zen mode | Hide configurable workbench chrome and restore it exactly when the mode is exited. | Done | Focus Mode hides sidebars, panel, activity bar, toolbar, and status bar without mutating persisted layout; button and Ctrl+Alt+Z restore the prior state. |
 | P2 | Centered editor layout | Constrain and center the editor content area without changing dock item ownership or stored dimensions. | Done | The Centered Editor toggle width-constrains and centers each editor group's content while preserving split ratios, region sizes, item ownership, and serialized layout state. |
 | P2 | Floating windows | Detach supported groups/views into separate native windows, then re-dock or restore them. | Not started | Requires multi-window lifecycle design |
-| P2 | Density/compact mode | Offer compact/default spacing without changing the underlying layout model. | Not started | |
+| P2 | Density/compact mode | Offer compact/default spacing without changing the underlying layout model. | Done | Compact Mode reduces tab/control heights, strip spacing, side headings, and status-bar height as transient presentation state; serialized ownership and dimensions remain unchanged. |
 
 ### 9. Reliability and test coverage
 

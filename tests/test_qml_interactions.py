@@ -987,13 +987,13 @@ class QmlDockingInteractionTests(unittest.TestCase):
             QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
             QTest.qWait(40)
 
-        def open_context_menu():
-            tab = self._item("dock-tab-editor-readme")
+        def open_context_menu(item_id="readme"):
+            tab = self._item("dock-tab-editor-" + item_id)
             position = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
             QTest.mouseClick(self.window, Qt.RightButton, Qt.NoModifier, position.toPoint())
-            QTest.qWait(40)
+            QTest.qWait(60)
 
-        open_context_menu()
+        open_context_menu("welcome")
         lock_action = self._item("toggle-lock-group-editor-main")
         self.assertEqual(lock_action.property("text"), "Lock Group")
         click(lock_action)
@@ -1012,7 +1012,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(self.workbench._layouts["editor"]._find_group("main").locked)
         self.assertNotEqual(self.workbench._layouts["editor"]._find_item_group("outline").id, "main")
 
-        open_context_menu()
+        open_context_menu("welcome")
         unlock_action = self._item("toggle-lock-group-editor-main")
         self.assertEqual(unlock_action.property("text"), "Unlock Group")
         self.assertTrue(QAccessible.queryAccessibleInterface(unlock_action).state().checked)
@@ -1422,6 +1422,35 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(content.width(), group.width())
         self.assertEqual(self.workbench.serializeLayout(), before)
 
+    def test_compact_mode_reduces_control_spacing_without_changing_layout_state(self):
+        self.window.resize(2000, self.window.height())
+        self.workbench.setRegionVisible("secondary", True)
+        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        QTest.qWait(60)
+        before = self.workbench.serializeLayout()
+        normal_tab_height = self._item("dock-tab-editor-welcome").height()
+        normal_strip_height = self._item("tab-strip-editor-main").height()
+        normal_activity_height = self._item("activity-left-explorer").height()
+        normal_status_height = self._item("status-bar").height()
+        split_sizes = list(self.workbench._layouts["editor"]._find_split(split_id).sizes)
+
+        self.workbench.setCompactMode(True)
+        QTest.qWait(50)
+        self.assertLess(self._item("dock-tab-editor-welcome").height(), normal_tab_height)
+        self.assertLess(self._item("tab-strip-editor-main").height(), normal_strip_height)
+        self.assertLess(self._item("activity-left-explorer").height(), normal_activity_height)
+        self.assertLess(self._item("status-bar").height(), normal_status_height)
+        self.assertTrue(QAccessible.queryAccessibleInterface(
+            self._item("compact-mode-toggle-button")
+        ).state().checked)
+        self.assertEqual(self.workbench._layouts["editor"]._find_split(split_id).sizes, split_sizes)
+        self.assertEqual(self.workbench.serializeLayout(), before)
+
+        self.workbench.setCompactMode(False)
+        QTest.qWait(50)
+        self.assertEqual(self._item("tab-strip-editor-main").height(), normal_strip_height)
+        self.assertEqual(self.workbench.serializeLayout(), before)
+
     def test_system_reduced_motion_disables_centered_layout_animation(self):
         self._close_workbench()
         self._open_workbench(reduced_motion=True)
@@ -1727,7 +1756,8 @@ class QmlDockingInteractionTests(unittest.TestCase):
         )
         QTest.qWait(40)
 
-        self._drag(self._item("dock-tab-panel-wide-view"), self._item("region-secondary"))
+        source_tab = self._item("dock-tab-panel-wide-view")
+        self._drag(source_tab.property("focusItem"), self._item("region-secondary"))
         self.assertIn("wide-view", self.workbench._layouts["panel"].items)
         self.assertNotIn("wide-view", self.workbench._layouts["secondary"].items)
         feedback = self._item("dock-feedback-label")

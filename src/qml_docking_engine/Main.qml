@@ -9,6 +9,7 @@ ApplicationWindow {
     height: 760
     Accessible.name: "QMLDockingEngine workbench"
     property bool focusMode: workbench && workbench.focusMode
+    property bool compactMode: workbench && workbench.compactMode
     property bool systemReducedMotion: reducedMotionPreference
     onFocusModeChanged: {
         if (focusMode && workbench)
@@ -721,6 +722,7 @@ ApplicationWindow {
             Accessible.name: "Workbench controls"
             RowLayout {
                 anchors.fill: parent
+                spacing: window.compactMode ? 2 : 6
                 ToolButton {
                     objectName: "toggle-sidebar-button"
                     text: workbench && workbench.sidebarVisible ? "Hide Sidebar" : "Show Sidebar"
@@ -857,6 +859,15 @@ ApplicationWindow {
                                              ? "Editor content is width-constrained and centered"
                                              : "Editor content fills its dock group"
                     onClicked: workbench.setCenteredEditorLayout(!workbench.centeredEditorLayout)
+                }
+                ToolButton {
+                    objectName: "compact-mode-toggle-button"
+                    text: "Compact Mode"
+                    checkable: true
+                    checked: window.compactMode
+                    Accessible.name: "Compact workbench spacing"
+                    Accessible.description: checked ? "Compact spacing enabled" : "Default spacing enabled"
+                    onClicked: workbench.setCompactMode(!workbench.compactMode)
                 }
                 ToolButton {
                     objectName: "manage-view-catalog-button"
@@ -1019,12 +1030,12 @@ ApplicationWindow {
             Accessible.name: "Status bar"
             Accessible.role: Accessible.StatusBar
             Layout.fillWidth: true
-            Layout.preferredHeight: 24
-            Layout.minimumHeight: 24
+            Layout.preferredHeight: window.compactMode ? 20 : 24
+            Layout.minimumHeight: window.compactMode ? 20 : 24
             color: "#007acc"
             RowLayout {
                 anchors.fill: parent
-                spacing: 12
+                spacing: window.compactMode ? 6 : 12
                 Label {
                     text: "Ready"
                     color: "white"
@@ -1075,7 +1086,7 @@ ApplicationWindow {
             color: "#333333"
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 2
+                spacing: window.compactMode ? 1 : 2
                 Repeater {
                     model: workbench ? workbench.sidebarActivities : []
                     delegate: ToolButton {
@@ -1085,7 +1096,7 @@ ApplicationWindow {
                         required property bool active
                         required property bool viewVisible
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 48
+                        Layout.preferredHeight: window.compactMode ? 40 : 48
                         opacity: viewVisible ? 1 : 0.45
                         text: iconGlyph ? iconGlyph : title === "Source Control" ? "SC" : title.slice(0, 1)
                         checkable: true
@@ -1133,10 +1144,10 @@ ApplicationWindow {
                     color: "#bbbbbb"
                     font.bold: true
                     font.pixelSize: 11
-                    leftPadding: 14
-                    rightPadding: 14
-                    topPadding: 14
-                    bottomPadding: 10
+                    leftPadding: window.compactMode ? 10 : 14
+                    rightPadding: window.compactMode ? 10 : 14
+                    topPadding: window.compactMode ? 8 : 14
+                    bottomPadding: window.compactMode ? 6 : 10
                 }
                 Loader {
                     Layout.fillWidth: true
@@ -1340,7 +1351,8 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.rightMargin: editorGroup.region === "sidebar" ? 0 : 40
                     Layout.preferredHeight: editorGroup.region === "sidebar"
-                                            ? (item ? item.implicitHeight : 0) : 38
+                                            ? (item ? item.implicitHeight : 0)
+                                            : (window.compactMode ? 30 : 38)
                     property var nodeData: editorGroup.nodeData
                     property string region: editorGroup.region
                     property string groupId: editorGroup.dockGroupId
@@ -1380,7 +1392,7 @@ ApplicationWindow {
                                  editorGroup.nodeData.activeSplitMode === "none"
                         anchors.centerIn: parent
                         width: Math.min(parent.width - 48, 640)
-                        spacing: 14
+                        spacing: window.compactMode ? 8 : 14
                         Label {
                             width: parent.width
                             text: editorGroup.nodeData && editorGroup.nodeData.activeTitle !== undefined
@@ -1388,7 +1400,7 @@ ApplicationWindow {
                                      ? editorGroup.nodeData.activeTitle
                                      : editorGroup.nodeData.activeTitle + " view") : ""
                             color: "#e5e5e5"
-                            font.pixelSize: 24
+                            font.pixelSize: window.compactMode ? 20 : 24
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
                         }
@@ -1404,7 +1416,7 @@ ApplicationWindow {
                         RowLayout {
                             objectName: "item-toolbar-" + editorGroup.region + "-" + editorGroup.dockGroupId
                             width: parent.width
-                            spacing: 4
+                            spacing: window.compactMode ? 2 : 4
                             Repeater {
                                 model: editorGroup.nodeData && editorGroup.nodeData.activeActions
                                        ? editorGroup.nodeData.activeActions.filter(function(action) {
@@ -1686,7 +1698,7 @@ ApplicationWindow {
             property bool groupLocked: false
             Accessible.name: region + " tabs"
             Accessible.role: Accessible.PageTabList
-            spacing: 1
+            spacing: window.compactMode ? 0 : 1
             Repeater {
                 id: horizontalGroupTabs
                 model: horizontalStrip.nodeData ? horizontalStrip.nodeData.tabs : []
@@ -1708,6 +1720,7 @@ ApplicationWindow {
                         groupLocked: tabData.groupLocked
                         supportsSplit: tabData.supportsSplit
                         splitMode: tabData.splitMode
+                        compactMode: window.compactMode
                         closeBehavior: tabData.closeBehavior
                         selected: tabData.selected
                         closable: tabData.closable
@@ -1769,6 +1782,7 @@ ApplicationWindow {
             ToolButton {
                 objectName: "add-tab-" + horizontalStrip.region + "-" + horizontalStrip.groupId
                 text: "+"
+                Layout.preferredHeight: window.compactMode ? 28 : -1
                 Accessible.name: "Add tab to " + horizontalStrip.region + " group"
                 Accessible.description: horizontalStrip.groupLocked
                                          ? "Group locked; new views cannot be added"
@@ -1793,7 +1807,7 @@ ApplicationWindow {
             property bool groupLocked: false
             Accessible.name: region + " tabs"
             Accessible.role: Accessible.PageTabList
-            spacing: 0
+            spacing: window.compactMode ? 0 : 2
             Repeater {
                 id: verticalGroupTabs
                 model: verticalStrip.nodeData ? verticalStrip.nodeData.tabs : []
@@ -1815,6 +1829,7 @@ ApplicationWindow {
                         groupLocked: tabData.groupLocked
                         supportsSplit: tabData.supportsSplit
                         splitMode: tabData.splitMode
+                        compactMode: window.compactMode
                         closeBehavior: tabData.closeBehavior
                         selected: tabData.selected
                         closable: tabData.closable
@@ -1856,6 +1871,7 @@ ApplicationWindow {
             ToolButton {
                 objectName: "add-tab-" + verticalStrip.region + "-" + verticalStrip.groupId
                 Layout.fillWidth: true
+                Layout.preferredHeight: window.compactMode ? 28 : -1
                 text: "+"
                 Accessible.name: "Add tab to " + verticalStrip.region + " group"
                 Accessible.description: verticalStrip.groupLocked
