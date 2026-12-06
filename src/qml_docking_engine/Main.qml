@@ -774,12 +774,14 @@ ApplicationWindow {
                     onClicked: workbench.setActivityBarVisible(!workbench.activityBarVisible)
                 }
                 ComboBox {
+                    objectName: "activity-bar-position-control"
                     model: ["left", "right"]
                     currentIndex: model.indexOf(workbench ? workbench.activityBarPosition : "left")
                     Accessible.name: "Activity bar position"
                     onActivated: workbench.setActivityBarPosition(currentText)
                 }
                 ComboBox {
+                    objectName: "sidebar-position-control"
                     model: ["left", "right"]
                     currentIndex: model.indexOf(workbench ? workbench.sidebarPosition : "left")
                     Accessible.name: "Primary sidebar position"

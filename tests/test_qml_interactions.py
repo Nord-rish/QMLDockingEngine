@@ -1283,20 +1283,45 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self._close_workbench()
         workbench = WorkbenchModel()
         workbench.setRegionVisible("secondary", True)
+        workbench.setRegionSize("sidebar", 310)
+        workbench.setRegionSize("secondary", 340)
         self._open_workbench(workbench)
+        self.window.resize(2100, self.window.height())
+        QTest.qWait(50)
 
         def x_position(name):
             return self._item("region-" + name).mapToScene(QPointF(0, 0)).x()
 
-        workbench.setSidebarPosition("right")
-        QTest.qWait(50)
+        def activate_control(object_name, value):
+            control = self._item(object_name)
+            index = control.property("model").index(value)
+            control.setProperty("currentIndex", index)
+            control.activated.emit(index)
+            QTest.qWait(50)
+
+        activate_control("sidebar-position-control", "right")
         self.assertLess(x_position("secondary"), x_position("editor"))
         self.assertLess(x_position("editor"), x_position("sidebar"))
+        self.assertEqual(workbench.sidebarWidth, 310)
+        self.assertEqual(workbench.secondaryWidth, 340)
 
-        workbench.setActivityBarPosition("right")
-        QTest.qWait(50)
+        activate_control("activity-bar-position-control", "right")
         activity_x = self._item("activity-bar-right").mapToScene(QPointF(0, 0)).x()
         self.assertGreater(activity_x, x_position("sidebar"))
+
+        activate_control("sidebar-position-control", "left")
+        self.assertLess(x_position("sidebar"), x_position("editor"))
+        self.assertLess(x_position("editor"), x_position("secondary"))
+        self.assertGreater(self._item("activity-bar-right").mapToScene(QPointF(0, 0)).x(),
+                           x_position("secondary"))
+        self.assertEqual(workbench.sidebarWidth, 310)
+        self.assertEqual(workbench.secondaryWidth, 340)
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(workbench.serializeLayout()))
+        self.assertEqual(restored.sidebarPosition, "left")
+        self.assertEqual(restored.activityBarPosition, "right")
+        self.assertEqual(restored.sidebarWidth, 310)
+        self.assertEqual(restored.secondaryWidth, 340)
 
     def test_panel_position_control_reflows_preserving_panel_dimensions(self):
         self._close_workbench()

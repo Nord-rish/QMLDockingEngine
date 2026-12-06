@@ -245,8 +245,12 @@ Completed **Maximize Panel** through the toolbar at all four placements. Tests
 verify the editor presentation is restored, panel dimensions and trees are
 preserved, and only the transient maximize flag changes while expanded.
 
+Completed **Primary Side-bar Position** through the QML selector. Left/right
+reflow keeps the secondary sidebar opposite, preserves widths, and leaves
+activity-bar placement independent; the final configuration round-trips.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next P1 item is **Primary side-bar
-position**, completing left/right reflow while preserving the secondary sidebar's
-opposite placement and independent activity-bar position. Do not start it or
-another feature until the user confirms the next scope.
+validation is still outstanding. The recommended next P1 item is **Activity Bar**,
+completing view-switching affordances, active indication, configurable placement,
+and visibility. Do not start it or another feature until the user confirms the
+next scope.
