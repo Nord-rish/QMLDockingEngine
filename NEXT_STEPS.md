@@ -3,7 +3,7 @@
 ## Current state
 
 The workbench is implemented with a UI-independent
-`DockLayout`, model-backed tabs, workspace-backed Explorer and Search views, recursive
+`DockLayout`, model-backed tabs, a workspace-backed Explorer tree, recursive
 editor/sidebar/panel groups,
 four-edge splitting, constrained splitters and docking, cross-region moves,
 panel position/alignment/maximize controls, a secondary sidebar, activity bar,
@@ -15,7 +15,7 @@ Groups expose a **+** control for creating dynamic tabs with unique identities.
 split tree; core schema is version 6 and the workbench persistence schema is version 13.
 
 Latest verification on Windows: `.\.venv\Scripts\python.exe -m unittest discover
--s tests -v` passes all 168 tests. `.\.venv\Scripts\python.exe -m compileall -q
+-s tests -v` passes all 164 tests. `.\.venv\Scripts\python.exe -m compileall -q
 src tests` also passes. The QML tests use the offscreen Qt platform and may
 print harmless `propagateSizeHints` notices.
 
@@ -253,14 +253,9 @@ activity-bar placement independent; the final configuration round-trips.
 Implemented the first functional **Explorer** provider. It lists workspace
 entries with directories first, supports expand/collapse and refresh, filters
 symlinks from traversal, and opens selected files as editor tabs. File-content
-rendering and the Source Control provider remain placeholders.
-
-Implemented a workspace **Search** provider with case-insensitive literal text
-matching, bounded file/result scans, binary and common generated-directory
-exclusion, and file/line results. Selecting a result opens its file and emits an
-editor-navigation request with the matching line number.
+rendering and the Search/Source Control providers remain placeholders.
 
 Accessible semantics are covered by Qt interface tests, but real screen-reader
 validation is still outstanding. The next suggested P0 slice is to give the
-**Source Control** sidebar view a basic workspace status provider. Do not start
-it or another feature until the user confirms the next scope.
+**Search** sidebar view a functional workspace search provider. Do not start it
+or another feature until the user confirms the next scope.

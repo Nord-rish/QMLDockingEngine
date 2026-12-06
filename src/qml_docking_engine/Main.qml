@@ -1373,81 +1373,6 @@ ApplicationWindow {
     }
 
     Component {
-        id: searchContentComponent
-        ColumnLayout {
-            objectName: "workspace-search-content"
-            anchors.fill: parent
-            anchors.margins: 8
-            spacing: 6
-
-            Label {
-                text: "SEARCH"
-                color: "#bbbbbb"
-                font.bold: true
-                font.pixelSize: 11
-                Accessible.name: "Workspace Search"
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                TextField {
-                    id: workspaceSearchQuery
-                    objectName: "workspace-search-query"
-                    Layout.fillWidth: true
-                    placeholderText: "Search workspace"
-                    Accessible.name: "Search workspace files"
-                    enabled: workspaceSearch && workspaceSearch.rootPath.length > 0
-                    onAccepted: workspaceSearch.search(text)
-                }
-                ToolButton {
-                    objectName: "workspace-search-button"
-                    text: "⌕"
-                    Accessible.name: "Search workspace files"
-                    enabled: workspaceSearch && workspaceSearch.rootPath.length > 0 &&
-                             workspaceSearchQuery.text.trim().length > 0
-                    onClicked: workspaceSearch.search(workspaceSearchQuery.text)
-                }
-            }
-
-            Label {
-                objectName: "workspace-search-status"
-                Layout.fillWidth: true
-                text: workspaceSearch
-                      ? (workspaceSearch.errorMessage.length > 0
-                         ? workspaceSearch.errorMessage : workspaceSearch.status)
-                      : "Search is unavailable."
-                color: "#999999"
-                wrapMode: Text.Wrap
-                Accessible.name: text
-            }
-
-            ListView {
-                id: workspaceSearchResults
-                objectName: "workspace-search-results"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                visible: workspaceSearch && workspaceSearch.resultCount > 0
-                model: workspaceSearch
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                delegate: ItemDelegate {
-                    required property int index
-                    required property string relativePath
-                    required property int lineNumber
-                    required property string lineText
-                    required property string fileUrl
-                    width: workspaceSearchResults.width
-                    height: implicitHeight
-                    text: relativePath + ":" + lineNumber + "  " + lineText
-                    Accessible.name: relativePath + ", line " + lineNumber + ": " + lineText
-                    objectName: "workspace-search-result-" + index
-                    onClicked: workbench.openSearchResult(fileUrl, lineNumber)
-                }
-            }
-        }
-    }
-
-    Component {
         id: editorGroupComponent
         Rectangle {
             id: editorGroup
@@ -1571,17 +1496,9 @@ ApplicationWindow {
                                 editorGroup.nodeData.activeItemId === "explorer"
                         sourceComponent: explorerContentComponent
                     }
-                    Loader {
-                        objectName: "search-content-loader-" + editorGroup.dockGroupId
-                        anchors.fill: parent
-                        active: editorGroup.region === "sidebar" && editorGroup.nodeData &&
-                                editorGroup.nodeData.activeItemId === "search"
-                        sourceComponent: searchContentComponent
-                    }
                     Column {
                         visible: !(editorGroup.region === "sidebar" && editorGroup.nodeData &&
-                                   (editorGroup.nodeData.activeItemId === "explorer" ||
-                                    editorGroup.nodeData.activeItemId === "search")) &&
+                                   editorGroup.nodeData.activeItemId === "explorer") &&
                                  (editorGroup.region !== "editor" || !editorGroup.nodeData ||
                                   !editorGroup.nodeData.activeSupportsSplit ||
                                   editorGroup.nodeData.activeSplitMode === "none")

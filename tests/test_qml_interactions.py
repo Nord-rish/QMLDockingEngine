@@ -28,7 +28,6 @@ from qml_docking_engine.model import GroupNode, SplitNode
 from qml_docking_engine.presets import LayoutPresetStore
 from qml_docking_engine.workbench import WorkbenchModel
 from qml_docking_engine.workspace_explorer import WorkspaceExplorerModel
-from qml_docking_engine.workspace_search import WorkspaceSearchModel
 
 
 QML_PATH = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
@@ -53,19 +52,13 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self._close_workbench()
         self._settings_directory.cleanup()
 
-    def _open_workbench(
-        self, workbench=None, reduced_motion=False, workspace_explorer=None, workspace_search=None
-    ):
+    def _open_workbench(self, workbench=None, reduced_motion=False, workspace_explorer=None):
         self.workbench = workbench or WorkbenchModel()
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("workbench", self.workbench)
         self.engine.rootContext().setContextProperty(
             "workspaceExplorer",
             WorkspaceExplorerModel() if workspace_explorer is None else workspace_explorer,
-        )
-        self.engine.rootContext().setContextProperty(
-            "workspaceSearch",
-            WorkspaceSearchModel() if workspace_search is None else workspace_search,
         )
         self.engine.rootContext().setContextProperty("presets", self.presets)
         self.engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
@@ -625,54 +618,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
         (source_directory / "new.py").write_text("pass\n", encoding="utf-8")
         click_item("explorer-refresh-button")
         self.assertIsNotNone(self._item("explorer-entry-src-new-py"))
-
-    def test_workspace_search_drives_query_and_opens_result_line(self):
-        workspace_directory = tempfile.TemporaryDirectory()
-        self.addCleanup(workspace_directory.cleanup)
-        root = Path(workspace_directory.name)
-        source_directory = root / "src"
-        source_directory.mkdir()
-        source_file = source_directory / "app.py"
-        source_file.write_text(
-            "first line\nNeedle is on this line\nlast line\n", encoding="utf-8"
-        )
-        (root / "notes.txt").write_text("needle appears here too\n", encoding="utf-8")
-
-        workbench = self.workbench
-        self.assertTrue(workbench.selectItem("sidebar", "search"))
-        search_model = WorkspaceSearchModel(str(root))
-        self._close_workbench()
-        self._open_workbench(workbench, workspace_search=search_model)
-
-        query = self._item("workspace-search-query")
-        query.setProperty("text", "NEEDLE")
-        button = self._item("workspace-search-button")
-        point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
-        QTest.qWait(40)
-
-        self.assertEqual(search_model.resultCount, 2)
-        self.assertEqual(search_model.status, "2 matches")
-        self.assertEqual(
-            search_model.data(search_model.index(0, 0), search_model.RelativePathRole),
-            "notes.txt",
-        )
-        self.assertEqual(search_model.data(search_model.index(1, 0), search_model.LineNumberRole), 2)
-
-        navigation = QSignalSpy(workbench.editorNavigationRequested)
-        result = self._item("workspace-search-result-1")
-        point = result.mapToScene(QPointF(result.width() / 2, result.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
-        QTest.qWait(40)
-        self.assertEqual(navigation.count(), 1)
-        self.assertEqual(navigation.at(0), [str(source_file.resolve()), 2])
-        self.assertEqual(workbench.activeEditorTitle, "app.py")
-
-        query.setProperty("text", "no-such-token")
-        query.accepted.emit()
-        QTest.qWait(30)
-        self.assertEqual(search_model.resultCount, 0)
-        self.assertEqual(search_model.status, "0 matches")
 
     def test_keyboard_focus_navigation_and_tab_reorder(self):
         workbench = self.workbench
