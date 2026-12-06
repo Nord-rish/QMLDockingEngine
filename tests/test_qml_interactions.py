@@ -439,6 +439,42 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertNotIn("search", workbench._layouts["sidebar"].items)
         self.assertIn("search", workbench._layouts["secondary"].items)
 
+    def test_secondary_sidebar_group_tree_survives_hide_restore_and_group_move(self):
+        self.window.resize(1800, self.window.height())
+        self.workbench.setRegionVisible("secondary", True)
+        self.workbench.setRegionSize("secondary", 340)
+        self.workbench.openCatalogView("secondary", "main", "outline")
+        self.workbench.addRegionGroupItem("secondary", "main", "", "Notes")
+        notes_id = next(
+            item_id for item_id, item in self.workbench._layouts["secondary"].items.items()
+            if item.title == "Notes"
+        )
+        self.workbench.splitRegionGroup("secondary", "main", "outline", "main", "vertical", False)
+        outline_group = self.workbench._layouts["secondary"]._find_item_group("outline")
+        QTest.qWait(60)
+        self.assertTrue(self._item("secondary-group-" + outline_group.id).isVisible())
+        before = self.workbench.serializeLayout()
+
+        self.workbench.setRegionVisible("secondary", False)
+        QTest.qWait(40)
+        self.assertFalse(any(
+            item.objectName() == "region-secondary" and item.isVisible()
+            for item in self._visual_items()
+        ))
+        self.workbench.setRegionVisible("secondary", True)
+        QTest.qWait(60)
+        self.assertTrue(self._item("secondary-group-" + outline_group.id).isVisible())
+        self.assertEqual(self.workbench.serializeLayout(), before)
+
+        self.assertTrue(
+            self.workbench.moveRegionGroupToRegion("secondary", outline_group.id, "editor", 1200, 700)
+        )
+        QTest.qWait(60)
+        self.assertIn("outline", self.workbench._layouts["editor"].items)
+        self.assertEqual(self.workbench._layouts["secondary"]._find_group("main").items, [notes_id])
+        moved_group = self.workbench._layouts["editor"]._find_item_group("outline")
+        self.assertTrue(self._item("editor-group-" + moved_group.id).isVisible())
+
     def test_hidden_region_trees_reappear_with_groups_and_tabs_intact(self):
         workbench = self.workbench
         workbench.splitRegionGroup("sidebar", "main", "search", "main", "vertical", False)

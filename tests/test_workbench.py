@@ -830,6 +830,41 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(restored.secondaryWidth, 340)
         self.assertEqual(restored.tabRows("secondary"), self.workbench.tabRows("secondary"))
 
+    def test_secondary_sidebar_group_tree_hides_moves_and_persists_independently(self):
+        self.workbench.setRegionVisible("secondary", True)
+        self.workbench.setRegionSize("secondary", 340)
+        self.assertTrue(self.workbench.openCatalogView("secondary", "main", "outline"))
+        self.assertTrue(
+            self.workbench.addRegionGroupItem("secondary", "main", "", "Notes")
+        )
+        notes_id = next(
+            item_id for item_id, item in self.workbench._layouts["secondary"].items.items()
+            if item.title == "Notes"
+        )
+        self.assertTrue(
+            self.workbench.splitRegionGroup("secondary", "main", "outline", "main", "vertical", False)
+        )
+        outline_group = self.workbench._layouts["secondary"]._find_item_group("outline")
+        self.assertNotEqual(outline_group.id, "main")
+
+        self.workbench.setRegionVisible("secondary", False)
+        self.workbench.setRegionVisible("secondary", True)
+        saved = self.workbench.serializeLayout()
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(saved))
+        self.assertTrue(restored.secondaryVisible)
+        self.assertEqual(restored.secondaryWidth, 340)
+        self.assertEqual(restored._layouts["secondary"].to_dict(), self.workbench._layouts["secondary"].to_dict())
+        self.assertTrue(
+            restored.moveRegionGroupToRegion("secondary", outline_group.id, "editor", 1200, 700)
+        )
+        self.assertIn("outline", restored._layouts["editor"].items)
+        self.assertEqual(restored._layouts["secondary"]._find_group("main").items, [notes_id])
+        round_trip = WorkbenchModel()
+        self.assertTrue(round_trip.restoreLayout(restored.serializeLayout()))
+        self.assertIn("outline", round_trip._layouts["editor"].items)
+        self.assertEqual(round_trip._layouts["secondary"]._find_group("main").items, [notes_id])
+
     def test_activity_bar_selects_sidebar_views_and_persists_placement(self):
         rows = self.workbench.sidebarActivityRows()
         self.assertEqual([row["itemId"] for row in rows], ["explorer", "search", "source-control"])

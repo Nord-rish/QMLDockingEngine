@@ -14,7 +14,7 @@ Groups expose a **+** control for creating dynamic tabs with unique identities.
 split tree; core schema is version 6 and the workbench persistence schema is version 13.
 
 Latest verification on Windows: `.\.venv\Scripts\python.exe -m unittest discover
--s tests -v` passes all 158 tests. `.\.venv\Scripts\python.exe -m compileall -q
+-s tests -v` passes all 160 tests. `.\.venv\Scripts\python.exe -m compileall -q
 src tests` also passes. The QML tests use the offscreen Qt platform and may
 print harmless `propagateSizeHints` notices.
 
@@ -229,8 +229,12 @@ lifecycle. Restoring a simpler editor tree now refreshes the editor-tree notify
 signal, removing stale split-group components; restored float state creates one
 native window and re-docks cleanly.
 
+Completed the **Secondary Side Bar** lifecycle: independent view hosting,
+recursive groups, hide/restore, persistence, and whole-group movement into the
+editor are covered by model and QML regression tests.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next P1 item is **Secondary side
-bar**, completing independent view lifecycle and group behavior for the opposite
-side region. Do not start it or another feature until the user confirms the next
+validation is still outstanding. The recommended next P1 item is **Panel position**,
+completing position-control, reflow, and persistence coverage across all four
+placements. Do not start it or another feature until the user confirms the next
 scope.
