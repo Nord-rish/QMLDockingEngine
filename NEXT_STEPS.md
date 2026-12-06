@@ -250,7 +250,7 @@ reflow keeps the secondary sidebar opposite, preserves widths, and leaves
 activity-bar placement independent; the final configuration round-trips.
 
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next P1 item is **Activity Bar**,
-completing view-switching affordances, active indication, configurable placement,
-and visibility. Do not start it or another feature until the user confirms the
-next scope.
+validation is still outstanding. The recommended next item is the P0 **Primary
+Side Bar view content**, beginning with one concrete built-in provider in place
+of its current placeholder. Do not start it or another feature until the user
+confirms the next scope.

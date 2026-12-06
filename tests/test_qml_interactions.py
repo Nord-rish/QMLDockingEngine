@@ -529,15 +529,50 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertFalse(explorer.state().checked)
         self.assertTrue(search_accessible.state().checked)
 
-        self.workbench.setActivityBarPosition("right")
+        # Hidden sidebar views stay available in the activity bar; activating one
+        # restores it and selects its tab.
+        self.workbench.setItemVisible("sidebar", "explorer", False)
+        QTest.qWait(30)
+        hidden_explorer = self._item("activity-left-explorer")
+        self.assertEqual(hidden_explorer.property("opacity"), 0.45)
+        self.assertIn("hidden", QAccessible.queryAccessibleInterface(hidden_explorer)
+                        .text(QAccessible.Text.Description).lower())
+        position = hidden_explorer.mapToScene(
+            QPointF(hidden_explorer.width() / 2, hidden_explorer.height() / 2)
+        )
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+        QTest.qWait(30)
+        self.assertTrue(self.workbench.sidebarActivityRows()[0]["viewVisible"])
+        self.assertTrue(self.workbench.sidebarActivityRows()[0]["active"])
+
+        position_control = self._item("activity-bar-position-control")
+        right_index = position_control.property("model").index("right")
+        position_control.setProperty("currentIndex", right_index)
+        position_control.activated.emit(right_index)
         QTest.qWait(40)
         self.assertTrue(self._item("activity-bar-right").isVisible())
-        self.workbench.setActivityBarVisible(False)
+
+        toggle = self._item("toggle-activity-bar-button")
+        position = toggle.mapToScene(QPointF(toggle.width() / 2, toggle.height() / 2))
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
         QTest.qWait(30)
+        self.assertFalse(self.workbench.activityBarVisible)
         try:
             self.assertFalse(self._item("activity-bar-right").isVisible())
         except StopIteration:
             pass
+
+        toggle = self._item("toggle-activity-bar-button")
+        position = toggle.mapToScene(QPointF(toggle.width() / 2, toggle.height() / 2))
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+        QTest.qWait(30)
+        self.assertTrue(self._item("activity-bar-right").isVisible())
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertTrue(restored.activityBarVisible)
+        self.assertEqual(restored.activityBarPosition, "right")
+        self.assertTrue(restored.sidebarActivityRows()[0]["active"])
 
     def test_keyboard_focus_navigation_and_tab_reorder(self):
         workbench = self.workbench
