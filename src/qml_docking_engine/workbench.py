@@ -13,7 +13,7 @@ from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, QObject,
 from .model import DOCK_TARGETS, DockItem, DockLayout, GroupNode, SplitNode, WorkbenchLayout
 
 
-WORKBENCH_SCHEMA_VERSION = 12
+WORKBENCH_SCHEMA_VERSION = 13
 TAB_STRIP_HEIGHT = 38.0
 VIEW_CATALOG = {
     "outline": {
@@ -253,6 +253,7 @@ class WorkbenchModel(QObject):
     catalogOrderChanged = Signal()
     itemActionTriggered = Signal(str, str, str)
     itemPaneNavigationRequested = Signal(str, str, int, str, str)
+    floatingGroupsChanged = Signal()
     sidebarTreeChanged = Signal()
     secondaryTreeChanged = Signal()
     panelTreeChanged = Signal()
@@ -286,6 +287,7 @@ class WorkbenchModel(QObject):
             "editor": DockLayout(),
             "panel": DockLayout(),
         }
+        self._floating_groups = {}
         self._hidden_items = set()
         self._catalog_order = list(VIEW_CATALOG)
         self._group_ids = {"sidebar": "main", "secondary": "main", "editor": "main", "panel": "main"}
@@ -664,6 +666,30 @@ class WorkbenchModel(QObject):
                         {"itemId": item_id, "region": region, "title": layout.items[item_id].title}
                     )
         return json.dumps(hidden_views, sort_keys=True)
+
+    @Property(str, notify=floatingGroupsChanged)
+    def floatingGroupsJson(self) -> str:
+        floating_groups = []
+        for floating_id, data in self._floating_groups.items():
+            layout = data["layout"]
+            node_data = self._region_node_data("editor", layout.root, layout)
+            floating_groups.append(
+                {
+                    "id": floating_id,
+                    "sourceRegion": data["source_region"],
+                    "sourceGroupId": data["source_group_id"],
+                    "x": data["x"],
+                    "y": data["y"],
+                    "width": data["width"],
+                    "height": data["height"],
+                    "title": node_data["activeTitle"] or "Floating Group",
+                    "activeTitle": node_data["activeTitle"],
+                    "activeContent": node_data["activeContent"],
+                    "activeItemId": node_data["activeItemId"],
+                    "tabs": [json.loads(tab) for tab in node_data["tabs"]],
+                }
+            )
+        return json.dumps(floating_groups, sort_keys=True)
 
     @Property(str, notify=catalogOrderChanged)
     def viewCatalogJson(self) -> str:
@@ -1506,6 +1532,174 @@ class WorkbenchModel(QObject):
         self._emit_region_changed(target_region)
         return True
 
+    @Slot(str, str, float, float, result=str)
+    def detachRegionGroup(self, region: str, group_id: str, x: float, y: float) -> str:
+        if (
+            region not in self._layouts
+            or isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x)
+            or isinstance(y, bool) or not isinstance(y, (int, float)) or not math.isfinite(y)
+        ):
+            return ""
+        source_layout = self._layouts[region]
+        try:
+            source_group = source_layout._find_group(group_id)
+        except ValueError:
+            return ""
+        if not source_group.items or any(item_id in self._hidden_items for item_id in source_group.items):
+            return ""
+        if region != "secondary" and len(source_layout.items) <= len(source_group.items):
+            return ""
+
+        item_ids = list(source_group.items)
+        floating_id = "floating-{}".format(uuid.uuid4())
+        floating_layout = DockLayout(
+            copy.deepcopy(source_group),
+            {item_id: copy.deepcopy(source_layout.items[item_id]) for item_id in item_ids},
+        )
+        source_copy = copy.deepcopy(source_layout)
+        try:
+            for item_id in item_ids:
+                source_copy.remove_item(item_id)
+            source_copy.validate()
+        except ValueError:
+            return ""
+
+        self._layouts[region] = source_copy
+        self._tab_models[region].set_layout(source_copy)
+        if region == "sidebar":
+            self._sidebar_activities.set_layout(source_copy)
+        self._floating_groups[floating_id] = {
+            "source_region": region,
+            "source_group_id": group_id,
+            "layout": floating_layout,
+            "x": float(x),
+            "y": float(y),
+            "width": 720.0,
+            "height": 480.0,
+        }
+        self._emit_region_changed(region)
+        self.floatingGroupsChanged.emit()
+        return floating_id
+
+    @Slot(str, str, result=bool)
+    def selectFloatingItem(self, floating_id: str, item_id: str) -> bool:
+        data = self._floating_groups.get(floating_id)
+        if data is None:
+            return False
+        layout = data["layout"]
+        try:
+            group = layout._find_group(layout.root.id)
+            if item_id not in group.items or item_id in self._hidden_items:
+                return False
+            layout.select_item(group.id, item_id)
+        except ValueError:
+            return False
+        self.floatingGroupsChanged.emit()
+        return True
+
+    @Slot(str, str, str, result=bool)
+    @Slot(str, str, str, float, float, result=bool)
+    def redockFloatingGroup(
+        self,
+        floating_id: str,
+        target_region: str,
+        target_group_id: str,
+        target_width: float = 0,
+        target_height: float = 0,
+    ) -> bool:
+        if target_region not in self._layouts:
+            return False
+        floating = self._floating_groups.get(floating_id)
+        if floating is None:
+            return False
+        target_layout = self._layouts[target_region]
+        try:
+            target_group = target_layout._find_group(target_group_id)
+        except ValueError:
+            target_group_id = self._group_ids[target_region]
+            try:
+                target_group = target_layout._find_group(target_group_id)
+            except ValueError:
+                return False
+
+        source_layout = floating["layout"]
+        source_group = source_layout._find_group(source_layout.root.id)
+        item_ids = list(source_group.items)
+        if not item_ids or any(
+            target_region not in source_layout.items[item_id].allowed_targets for item_id in item_ids
+        ):
+            return False
+        if any(item_id in target_layout.items for item_id in item_ids):
+            return False
+        orientation = (
+            "vertical"
+            if target_region in ("sidebar", "secondary")
+            or (target_region == "panel" and self._panel_position in ("left", "right"))
+            else "horizontal"
+        )
+        source_minimum = self._region_node_data("editor", source_group, source_layout)
+        target_minimum = self._region_node_data(target_region, target_group, target_layout)
+        if target_group is target_layout.root and not target_group.items:
+            required_width = source_minimum["minimumWidth"]
+            required_height = source_minimum["minimumHeight"]
+        elif orientation == "horizontal":
+            required_width = target_minimum["minimumWidth"] + source_minimum["minimumWidth"]
+            required_height = max(target_minimum["minimumHeight"], source_minimum["minimumHeight"])
+        else:
+            required_width = max(target_minimum["minimumWidth"], source_minimum["minimumWidth"])
+            required_height = target_minimum["minimumHeight"] + source_minimum["minimumHeight"]
+        if not self._fits_dimensions(required_width, required_height, target_width, target_height):
+            return False
+
+        target_copy = copy.deepcopy(target_layout)
+        try:
+            copied_target = target_copy._find_group(target_group_id)
+            copied_source = copy.deepcopy(source_group)
+            for item_id in item_ids:
+                target_copy.items[item_id] = copy.deepcopy(source_layout.items[item_id])
+            if copied_target is target_copy.root and not copied_target.items:
+                copied_source.id = copied_target.id
+                target_copy.root = copied_source
+            else:
+                if target_copy._find_node(copied_source.id) is not None or copied_source.id in target_copy.items:
+                    copied_source.id = "{}-float-{}".format(target_region, uuid.uuid4())
+                split = SplitNode(
+                    id="{}-float-split-{}".format(target_region, uuid.uuid4()),
+                    orientation=orientation,
+                    children=[copied_target, copied_source],
+                    sizes=[0.5, 0.5],
+                )
+                target_copy._replace_node(copied_target.id, split)
+            target_copy.validate()
+        except ValueError:
+            return False
+
+        self._layouts[target_region] = target_copy
+        self._tab_models[target_region].set_layout(target_copy)
+        if target_region == "sidebar":
+            self._sidebar_activities.set_layout(target_copy)
+        self._floating_groups.pop(floating_id)
+        if target_region in self._visible:
+            self.setRegionVisible(target_region, True)
+        self._emit_region_changed(target_region)
+        self.floatingGroupsChanged.emit()
+        return True
+
+    @Slot(str, float, float, float, float)
+    def setFloatingGroupBounds(self, floating_id: str, x: float, y: float, width: float, height: float) -> None:
+        data = self._floating_groups.get(floating_id)
+        if data is None:
+            return
+        values = (x, y, width, height)
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+            for value in values
+        ):
+            return
+        if width < 320 or height < 240:
+            return
+        data.update(x=float(x), y=float(y), width=float(width), height=float(height))
+
     @Slot(str, str, str, str, bool, result=str)
     def splitEditorGroup(
         self,
@@ -2108,6 +2302,19 @@ class WorkbenchModel(QObject):
                 "version": WORKBENCH_SCHEMA_VERSION,
                 "layout_tree": self._workbench_layout.to_dict(),
                 "regions": {region: layout.to_dict() for region, layout in self._layouts.items()},
+                "floating_groups": [
+                    {
+                        "id": floating_id,
+                        "source_region": floating["source_region"],
+                        "source_group_id": floating["source_group_id"],
+                        "x": floating["x"],
+                        "y": floating["y"],
+                        "width": floating["width"],
+                        "height": floating["height"],
+                        "layout": floating["layout"].to_dict(),
+                    }
+                    for floating_id, floating in self._floating_groups.items()
+                ],
                 "hidden_items": sorted(self._hidden_items),
                 "catalog_order": list(self._catalog_order),
                 "visibility": dict(self._visible),
@@ -2189,6 +2396,9 @@ class WorkbenchModel(QObject):
                 migrate_catalog_order = True
                 version = 11
             if version == 11:
+                version = 12
+            if version == 12:
+                data["floating_groups"] = []
                 version = WORKBENCH_SCHEMA_VERSION
             if version != WORKBENCH_SCHEMA_VERSION:
                 return False
@@ -2237,6 +2447,47 @@ class WorkbenchModel(QObject):
             all_item_ids = [item_id for layout in layouts.values() for item_id in layout.items]
             if len(all_item_ids) != len(set(all_item_ids)):
                 return False
+            raw_floating_groups = data["floating_groups"]
+            if not isinstance(raw_floating_groups, list):
+                return False
+            floating_groups = {}
+            floating_ids = set()
+            for entry in raw_floating_groups:
+                if not isinstance(entry, dict) or set(entry) != {
+                    "id", "source_region", "source_group_id", "x", "y", "width", "height", "layout"
+                }:
+                    return False
+                floating_id = entry["id"]
+                source_region = entry["source_region"]
+                source_group_id = entry["source_group_id"]
+                x, y = entry["x"], entry["y"]
+                width, height = entry["width"], entry["height"]
+                if (
+                    not isinstance(floating_id, str) or not floating_id or floating_id in floating_ids
+                    or source_region not in expected_regions
+                    or not isinstance(source_group_id, str) or not source_group_id
+                    or isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x)
+                    or isinstance(y, bool) or not isinstance(y, (int, float)) or not math.isfinite(y)
+                    or not self._valid_dimension(width, 320)
+                    or not self._valid_dimension(height, 240)
+                ):
+                    return False
+                floating_layout = DockLayout.from_dict(entry["layout"])
+                if not isinstance(floating_layout.root, GroupNode) or not floating_layout.root.items:
+                    return False
+                if set(floating_layout.items).intersection(all_item_ids):
+                    return False
+                all_item_ids.extend(floating_layout.items)
+                floating_ids.add(floating_id)
+                floating_groups[floating_id] = {
+                    "source_region": source_region,
+                    "source_group_id": source_group_id,
+                    "layout": floating_layout,
+                    "x": float(x),
+                    "y": float(y),
+                    "width": float(width),
+                    "height": float(height),
+                }
             if migrate_hidden_items:
                 hidden_items = set()
             else:
@@ -2299,6 +2550,8 @@ class WorkbenchModel(QObject):
 
         self._layouts = layouts
         self._workbench_layout = workbench_layout
+        self._floating_groups = floating_groups
+        self.floatingGroupsChanged.emit()
         if self._maximized_editor_group_id:
             self._maximized_editor_group_id = ""
             self.maximizedEditorGroupChanged.emit()

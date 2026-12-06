@@ -897,6 +897,56 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(len(moved_group.items), 2)
         self.assertEqual(moved_group.active_item, "readme")
 
+    def test_group_drag_outside_window_detaches_and_dock_back_redocks(self):
+        self.window.resize(1600, 900)
+        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        source_group = self.workbench._layouts["editor"]._find_item_group("readme")
+        QTest.qWait(60)
+        before = self.workbench.serializeLayout()
+        handle = self._item("drag-group-editor-" + source_group.id)
+        start = handle.mapToScene(QPointF(handle.width() / 2, handle.height() / 2))
+        end = QPointF(self.window.width() + 120, self.window.height() / 2)
+        QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, start.toPoint())
+        QCoreApplication.sendEvent(
+            self.window,
+            QMouseEvent(QEvent.MouseMove, end, end, end, Qt.NoButton, Qt.LeftButton, Qt.NoModifier),
+        )
+        QTest.qWait(30)
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
+        QTest.qWait(100)
+
+        floating = json.loads(self.workbench.floatingGroupsJson)
+        self.assertEqual(len(floating), 1)
+        floating_id = floating[0]["id"]
+        self.assertNotIn("readme", self.workbench._layouts["editor"].items)
+        float_window = next(
+            item for item in QGuiApplication.topLevelWindows()
+            if item.objectName() == "floating-window-" + floating_id
+        )
+        self.assertTrue(float_window.isVisible())
+        dock_back = float_window.findChild(QQuickItem, "dock-back-floating-" + floating_id)
+        self.assertIsNotNone(dock_back)
+        position = dock_back.mapToScene(QPointF(dock_back.width() / 2, dock_back.height() / 2))
+        QTest.mouseClick(float_window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+        QTest.qWait(80)
+
+        self.assertEqual(json.loads(self.workbench.floatingGroupsJson), [])
+        self.assertIn("readme", self.workbench._layouts["editor"].items)
+        self.assertIsInstance(self.workbench._layouts["editor"].root, SplitNode)
+        self.assertNotEqual(self.workbench.serializeLayout(), before)
+
+        readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
+        closed_float_id = self.workbench.detachRegionGroup("editor", readme_group.id, 80, 90)
+        QTest.qWait(60)
+        closed_window = next(
+            item for item in QGuiApplication.topLevelWindows()
+            if item.objectName() == "floating-window-" + closed_float_id
+        )
+        closed_window.close()
+        QTest.qWait(60)
+        self.assertEqual(json.loads(self.workbench.floatingGroupsJson), [])
+        self.assertIn("readme", self.workbench._layouts["editor"].items)
+
     def test_escape_cancels_whole_group_drag_without_mutation(self):
         self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
         source_group = self.workbench._layouts["editor"]._find_item_group("readme")

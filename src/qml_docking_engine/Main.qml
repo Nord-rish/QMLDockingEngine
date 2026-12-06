@@ -1,13 +1,13 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 
 ApplicationWindow {
     id: window
     visible: true
     width: 1200
     height: 760
-    Accessible.name: "QMLDockingEngine workbench"
     property bool focusMode: workbench && workbench.focusMode
     property bool compactMode: workbench && workbench.compactMode
     property bool systemReducedMotion: reducedMotionPreference
@@ -134,6 +134,19 @@ ApplicationWindow {
                     region, groupId, target.dockRegion, targetWidth, target.height
                 )
                 finishDrop(accepted, "Group move rejected: the target region is too small")
+                return
+            }
+            const workbenchPosition = workbenchSplit.mapFromItem(null, releasePosition)
+            if (workbenchPosition.x < 0 || workbenchPosition.y < 0 ||
+                    workbenchPosition.x > workbenchSplit.width ||
+                    workbenchPosition.y > workbenchSplit.height) {
+                const floatingId = workbench.detachRegionGroup(
+                    region,
+                    groupId,
+                    window.x + releasePosition.x,
+                    window.y + releasePosition.y
+                )
+                finishDrop(floatingId !== "", "Floating drop rejected: this group cannot be detached")
                 return
             }
             finishDrop(false, "No valid group docking target")
@@ -528,7 +541,6 @@ ApplicationWindow {
         objectName: "view-catalog-dialog"
         title: "View Catalog Order"
         modal: true
-        Accessible.name: "View catalog order"
         width: 420
         height: 300
         standardButtons: Dialog.Close
@@ -568,7 +580,6 @@ ApplicationWindow {
         id: resetLayoutDialog
         objectName: "reset-layout-dialog"
         title: "Reset Layout"
-        Accessible.name: "Reset workbench layout"
         modal: true
         width: 360
         standardButtons: Dialog.NoButton
@@ -603,7 +614,6 @@ ApplicationWindow {
         id: layoutPresetsDialog
         objectName: "layout-presets-dialog"
         title: "Named Layout Presets"
-        Accessible.name: title
         modal: true
         width: 520
         height: 420
@@ -689,7 +699,6 @@ ApplicationWindow {
         id: keyboardMoveToGroupMenu
         objectName: "keyboard-move-to-group-menu"
         title: "Move Focused Tab to Group"
-        Accessible.name: title
         Repeater {
             model: dockDragState.regionGroupTargets
             delegate: MenuItem {
@@ -1648,7 +1657,7 @@ ApplicationWindow {
                 }
             }
 
-            DropArea {
+    DropArea {
                 objectName: "file-drop-" + editorGroup.region + "-" + editorGroup.dockGroupId
                 anchors.fill: parent
                 z: 250
@@ -1667,6 +1676,81 @@ ApplicationWindow {
                     }
                     drop.accepted = accepted
                     dockDragState.finishDrop(accepted, "File drop rejected: choose a local file and compatible region")
+                }
+            }
+        }
+    }
+
+    Instantiator {
+        id: floatingGroupWindows
+        model: workbench ? JSON.parse(workbench.floatingGroupsJson) : []
+        delegate: Window {
+            id: floatingWindow
+            required property var modelData
+            property var floatingData: modelData
+            objectName: "floating-window-" + floatingData.id
+            visible: true
+            width: floatingData.width
+            height: floatingData.height
+            x: floatingData.x
+            y: floatingData.y
+            minimumWidth: 320
+            minimumHeight: 240
+            title: floatingData.title
+            onXChanged: workbench.setFloatingGroupBounds(floatingData.id, x, y, width, height)
+            onYChanged: workbench.setFloatingGroupBounds(floatingData.id, x, y, width, height)
+            onWidthChanged: workbench.setFloatingGroupBounds(floatingData.id, x, y, width, height)
+            onHeightChanged: workbench.setFloatingGroupBounds(floatingData.id, x, y, width, height)
+            onClosing: function(close) {
+                close.accepted = workbench.redockFloatingGroup(
+                    floatingData.id,
+                    floatingData.sourceRegion,
+                    floatingData.sourceGroupId,
+                    0,
+                    0
+                )
+            }
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: window.compactMode ? 0 : 4
+                RowLayout {
+                    Layout.fillWidth: true
+                    Repeater {
+                        model: floatingWindow.floatingData.tabs
+                        delegate: Button {
+                            required property var modelData
+                            checkable: true
+                            checked: modelData.selected
+                            text: modelData.title
+                            Accessible.name: modelData.title
+                            onClicked: workbench.selectFloatingItem(
+                                floatingWindow.floatingData.id, modelData.itemId
+                            )
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Button {
+                        objectName: "dock-back-floating-" + floatingWindow.floatingData.id
+                        text: "Dock Back"
+                        Accessible.name: "Dock floating group back into " +
+                                         floatingWindow.floatingData.sourceRegion
+                        onClicked: workbench.redockFloatingGroup(
+                            floatingWindow.floatingData.id,
+                            floatingWindow.floatingData.sourceRegion,
+                            floatingWindow.floatingData.sourceGroupId,
+                            0,
+                            0
+                        )
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.Wrap
+                    Accessible.name: floatingWindow.floatingData.activeTitle + " content"
+                    text: floatingWindow.floatingData.activeContent
                 }
             }
         }

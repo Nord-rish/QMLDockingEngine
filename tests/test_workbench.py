@@ -268,6 +268,54 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(restored._layouts["editor"].items["readme"].supports_split)
         self.assertEqual(restored._layouts["editor"].items["readme"].split_mode, "independent")
 
+    def test_floating_group_detach_redock_and_persist_round_trip(self):
+        protected = WorkbenchModel()
+        protected_before = protected.serializeLayout()
+        self.assertEqual(protected.detachRegionGroup("editor", "main", 50, 60), "")
+        self.assertEqual(protected.serializeLayout(), protected_before)
+
+        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
+        self.assertTrue(self.workbench.addRegionGroupItem("editor", readme_group.id, "", "Notes"))
+        notes_id = next(
+            item_id for item_id, item in self.workbench._layouts["editor"].items.items()
+            if item.title == "Notes"
+        )
+        self.assertTrue(self.workbench.selectRegionGroupItem("editor", readme_group.id, "readme"))
+        before_detach = self.workbench.serializeLayout()
+        self.assertEqual(self.workbench.detachRegionGroup("invalid", "main", 50, 60), "")
+        self.assertEqual(self.workbench.serializeLayout(), before_detach)
+
+        floating_id = self.workbench.detachRegionGroup("editor", readme_group.id, 500, 140)
+        self.assertTrue(floating_id.startswith("floating-"))
+        self.assertNotIn("readme", self.workbench._layouts["editor"].items)
+        floating_rows = json.loads(self.workbench.floatingGroupsJson)
+        self.assertEqual(len(floating_rows), 1)
+        self.assertEqual(floating_rows[0]["id"], floating_id)
+        self.assertEqual(floating_rows[0]["activeTitle"], "README.md")
+        self.assertTrue(self.workbench.selectFloatingItem(floating_id, notes_id))
+        self.workbench.setFloatingGroupBounds(floating_id, 620, 180, 800, 560)
+
+        restored = WorkbenchModel()
+        saved = self.workbench.serializeLayout()
+        self.assertTrue(restored.restoreLayout(saved))
+        restored_float = json.loads(restored.floatingGroupsJson)[0]
+        self.assertEqual(restored_float["x"], 620)
+        self.assertEqual(restored_float["y"], 180)
+        self.assertEqual(restored_float["activeTitle"], "Notes")
+        self.assertTrue(
+            restored.redockFloatingGroup(
+                floating_id, "editor", readme_group.id, 1600, 900
+            )
+        )
+        self.assertEqual(json.loads(restored.floatingGroupsJson), [])
+        self.assertEqual(
+            set(restored._layouts["editor"]._find_item_group("readme").items),
+            {"readme", notes_id},
+        )
+        self.assertEqual(restored._layouts["editor"]._find_item_group("readme").active_item, notes_id)
+        self.assertIsInstance(restored._layouts["editor"].root, SplitNode)
+
     def test_workbench_schema_eleven_migrates_groups_as_unlocked(self):
         self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
         target_group = self.workbench._layouts["editor"]._find_item_group("readme")
@@ -292,7 +340,16 @@ class WorkbenchModelTests(unittest.TestCase):
         restored = WorkbenchModel()
         self.assertTrue(restored.restoreLayout(json.dumps(legacy)))
         self.assertFalse(restored._layouts["editor"]._find_group(target_group.id).locked)
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 13)
+
+    def test_workbench_schema_twelve_migrates_with_no_floating_groups(self):
+        legacy = json.loads(self.workbench.serializeLayout())
+        legacy["version"] = 12
+        legacy.pop("floating_groups")
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(json.dumps(legacy)))
+        self.assertEqual(json.loads(restored.floatingGroupsJson), [])
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 13)
 
     def test_catalog_order_can_be_rearranged_and_persisted_without_moving_views(self):
         self.assertTrue(self.workbench.openCatalogView("sidebar", "main", "outline"))
@@ -842,7 +899,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertTrue(restored.activityBarVisible)
         self.assertEqual(restored.activityBarPosition, "left")
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 13)
 
     def test_workbench_schema_six_migrates_primary_sidebar_position(self):
         old_state = json.loads(self.workbench.serializeLayout())
@@ -851,7 +908,7 @@ class WorkbenchModelTests(unittest.TestCase):
         restored = WorkbenchModel()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(restored.sidebarPosition, "left")
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 13)
 
     def test_workbench_schema_seven_migrates_unified_region_tree(self):
         old_state = json.loads(self.workbench.serializeLayout())
@@ -861,7 +918,7 @@ class WorkbenchModelTests(unittest.TestCase):
         restored = WorkbenchModel()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(restored.outerRegions, self.workbench.outerRegions)
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 13)
         self.assertTrue(json.loads(restored.serializeLayout())["layout_tree"]["root"])
 
     def test_workbench_schema_nine_migrates_hidden_view_state(self):
@@ -872,7 +929,7 @@ class WorkbenchModelTests(unittest.TestCase):
         restored = WorkbenchModel()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(json.loads(restored.hiddenViewsJson), [])
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 13)
 
     def test_workbench_schema_ten_migrates_catalog_order(self):
         old_state = json.loads(self.workbench.serializeLayout())
@@ -885,7 +942,7 @@ class WorkbenchModelTests(unittest.TestCase):
             [entry["viewId"] for entry in json.loads(restored.viewCatalogJson)],
             ["outline", "timeline", "extensions"],
         )
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 13)
 
     def test_panel_position_order_and_dimensions_round_trip(self):
         self.workbench.setPanelPosition("left")
@@ -984,7 +1041,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(restored.panelAlignment, "center")
         self.assertFalse(restored.panelMaximized)
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 13)
 
     def test_workbench_schema_four_migrates_panel_maximize_state(self):
         old_state = json.loads(self.workbench.serializeLayout())
@@ -1008,7 +1065,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(restored.secondaryVisible)
         self.assertEqual(restored.secondaryWidth, 250)
         self.assertEqual(restored.tabRows("secondary"), [])
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 13)
 
     def test_workbench_layout_round_trip_preserves_tabs_visibility_and_sizes(self):
         self.workbench.moveItem("sidebar", "source-control", 0)

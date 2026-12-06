@@ -2,7 +2,7 @@
 
 ## Current state
 
-The initial single-window workbench is implemented with a UI-independent
+The workbench is implemented with a UI-independent
 `DockLayout`, model-backed tabs, recursive editor/sidebar/panel groups,
 four-edge splitting, constrained splitters and docking, cross-region moves,
 panel position/alignment/maximize controls, a secondary sidebar, activity bar,
@@ -11,10 +11,10 @@ Pinned and preview editor tabs are also implemented and serialized.
 Views can be moved to and from the secondary sidebar, which may remain empty.
 Groups expose a **+** control for creating dynamic tabs with unique identities.
 `WorkbenchLayout` now composes all four region trees beneath a validated shell
-split tree; core schema is version 5 and the workbench persistence schema is version 12.
+split tree; core schema is version 6 and the workbench persistence schema is version 13.
 
 Latest verification on Windows: `.\.venv\Scripts\python.exe -m unittest discover
--s tests -v` passes all 153 tests. `.\.venv\Scripts\python.exe -m compileall -q
+-s tests -v` passes all 156 tests. `.\.venv\Scripts\python.exe -m compileall -q
 src tests` also passes. The QML tests use the offscreen Qt platform and may
 print harmless `propagateSizeHints` notices.
 
@@ -196,7 +196,7 @@ feedback and no partial move.
 Implemented **Locked Groups** with Lock/Unlock in group context menus. Locked
 groups reject incoming catalog/dynamic items and tab moves, remain readable and
 movable out of, while Open Beside remains available in a new unlocked group.
-Lock state persists; core schema 6 and workbench schema 12 migrate older group
+Lock state persists; core schema 6 and workbench schema 13 migrate older group
 nodes as unlocked.
 
 Implemented **Split Within an Item** for opt-in editor items. Synchronized mode
@@ -220,7 +220,10 @@ Implemented transient **Compact Mode** for tab/control heights, strip spacing,
 sidebar headings, and status-bar density. It leaves serialized ownership, region
 dimensions, and split ratios unchanged.
 
+Implemented **Tear-off/Floating Windows**. Dragging a dock group beyond the
+workbench creates a native window, preserving tabs and active selection. Floating
+groups and bounds persist, while Dock Back or closing the window re-docks them.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The recommended next item is P2 **Tear-off/floating
-drop**, detaching supported content into native floating windows. Do not start it or
-another feature until the user confirms the next scope.
+validation is still outstanding. Do not start another feature until the user
+confirms the next scope.
