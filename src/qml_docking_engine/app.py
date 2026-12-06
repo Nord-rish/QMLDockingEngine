@@ -15,7 +15,6 @@ from .workspace_explorer import WorkspaceExplorerModel
 from .workspace_search import WorkspaceSearchModel
 from .workspace_git import WorkspaceGitStatusModel
 from .workspace_files import WorkspaceFileContentProvider
-from .workspace_output import WorkbenchOutputModel, connect_output_sources
 
 
 def main() -> int:
@@ -39,8 +38,6 @@ def main() -> int:
     workspace_search = WorkspaceSearchModel(args.workspace)
     workspace_git = WorkspaceGitStatusModel(args.workspace)
     workspace_files = WorkspaceFileContentProvider(args.workspace)
-    workbench_output = WorkbenchOutputModel()
-    connect_output_sources(workbench_output, workbench)
     settings = QSettings()
     restore_layout(settings, workbench, args.workspace)
     presets = LayoutPresetStore(settings, args.workspace)
@@ -58,7 +55,6 @@ def main() -> int:
     engine.rootContext().setContextProperty("workspaceSearch", workspace_search)
     engine.rootContext().setContextProperty("workspaceGit", workspace_git)
     engine.rootContext().setContextProperty("workspaceFiles", workspace_files)
-    engine.rootContext().setContextProperty("workbenchOutput", workbench_output)
     engine.rootContext().setContextProperty("presets", presets)
     engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
 

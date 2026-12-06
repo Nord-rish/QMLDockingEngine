@@ -264,7 +264,6 @@ class WorkbenchModel(QObject):
     catalogOrderChanged = Signal()
     itemActionTriggered = Signal(str, str, str)
     itemPaneNavigationRequested = Signal(str, str, int, str, str)
-    fileOpened = Signal(str)
     editorNavigationRequested = Signal(str, int)
     floatingGroupsChanged = Signal()
     sidebarTreeChanged = Signal()
@@ -990,10 +989,7 @@ class WorkbenchModel(QObject):
                 return False
             source_group = source_layout._find_item_group(item_id)
             if source_region == region and source_group.id == group_id:
-                opened = self.selectRegionGroupItem(region, group_id, item_id)
-                if opened:
-                    self.fileOpened.emit(path)
-                return opened
+                return self.selectRegionGroupItem(region, group_id, item_id)
             moved = self.dockItemToGroup(
                 source_region,
                 item_id,
@@ -1006,8 +1002,6 @@ class WorkbenchModel(QObject):
             )
             if moved and item_id in self._hidden_items:
                 self.setItemVisible(region, item_id, True)
-            if moved:
-                self.fileOpened.emit(path)
             return moved
 
         title = os.path.basename(path) or path
@@ -1037,7 +1031,6 @@ class WorkbenchModel(QObject):
         except ValueError:
             return False
         self._emit_region_changed(region)
-        self.fileOpened.emit(path)
         return True
 
     @Slot(str, int, result=bool)

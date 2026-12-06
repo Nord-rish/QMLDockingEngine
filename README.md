@@ -18,8 +18,6 @@ currently provides:
   navigation and refresh; staging and commit actions are not included.
 - Opened workspace UTF-8 files render in a bounded read-only editor surface;
   Search results select their matching line. Editing is not implemented.
-- The panel's read-only Output view records file-open and Search-navigation
-  events, with bounded retention and a clear action.
 - Nested horizontal and vertical splits, resizable panes, per-item minimum
   sizes, and four-way edge docking in each dock region.
 - Tab selection, close, pin/preview behavior, pointer and keyboard reordering,

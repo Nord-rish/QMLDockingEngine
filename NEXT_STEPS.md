@@ -5,7 +5,7 @@
 The workbench is implemented with a UI-independent
 `DockLayout`, model-backed tabs, workspace-backed Explorer and Search views,
 read-only Git Source Control and text-file editor content, recursive
-editor/sidebar/panel groups, and a read-only Output log,
+editor/sidebar/panel groups,
 four-edge splitting, constrained splitters and docking, cross-region moves,
 panel position/alignment/maximize controls, a secondary sidebar, activity bar,
 status bar, keyboard focus/move/split commands, and QSettings persistence.
@@ -16,7 +16,7 @@ Groups expose a **+** control for creating dynamic tabs with unique identities.
 split tree; core schema is version 6 and the workbench persistence schema is version 13.
 
 Latest verification on Windows: `.\.venv\Scripts\python.exe -m unittest discover
--s tests -v` passes all 176 tests. `.\.venv\Scripts\python.exe -m compileall -q
+-s tests -v` passes all 173 tests. `.\.venv\Scripts\python.exe -m compileall -q
 src tests` also passes. The QML tests use the offscreen Qt platform and may
 print harmless `propagateSizeHints` notices.
 
@@ -270,12 +270,8 @@ Implemented a bounded, read-only UTF-8 **Editor Area** for workspace files.
 Oversized, binary, missing, or out-of-workspace files show an accessible error;
 Search result activation highlights the matching line in the opened file.
 
-Implemented a read-only **Output** panel with timestamps, file-open and Search
-navigation events, bounded retention, and Clear. Terminal execution remains out
-of scope.
-
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. Remaining parity work is the manual accessibility
-pass, which requires a real screen reader and remains blocked. Do not mark that
-work complete without performing it; confirm with the user before starting any
-new roadmap scope.
+validation is still outstanding. The next suggested P0 slice is **Bottom Panel
+Content**, beginning with a useful read-only Output view while keeping terminal
+execution out of scope. Do not start it or another feature until the user confirms
+the next scope.
