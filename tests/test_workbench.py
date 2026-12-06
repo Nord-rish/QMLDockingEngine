@@ -1,7 +1,11 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from qml_docking_engine.model import GroupNode, SplitNode
+from PySide6.QtCore import QUrl
+
+from qml_docking_engine.model import DockItem, GroupNode, SplitNode
 from qml_docking_engine.workbench import WorkbenchModel
 
 
@@ -32,6 +36,319 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(self.workbench.closeItem("editor", "welcome"))
         self.assertFalse(self.workbench.closeItem("editor", "missing"))
         self.assertEqual(self.workbench.activeEditorTitle, "Welcome")
+
+    def test_close_others_keeps_target_and_pinned_tabs_in_group(self):
+        layout = self.workbench._layouts["editor"]
+        layout.add_item(DockItem("notes", "Notes"), "main")
+        self.assertTrue(self.workbench.setItemPinned("editor", "main", "welcome", True))
+
+        self.assertTrue(self.workbench.closeOtherRegionGroupItems("editor", "main", "readme"))
+        self.assertEqual(
+            [tab["itemId"] for tab in self.workbench.tabRows("editor")],
+            ["welcome", "readme"],
+        )
+        self.assertTrue(self.workbench.tabRows("editor")[0]["pinned"])
+        self.assertEqual(self.workbench.activeEditorTitle, "README.md")
+        self.assertFalse(self.workbench.closeOtherRegionGroupItems("editor", "main", "readme"))
+        self.assertFalse(self.workbench.closeOtherRegionGroupItems("editor", "missing", "readme"))
+        self.assertFalse(self.workbench.closeOtherRegionGroupItems("editor", "main", "missing"))
+
+    def test_close_group_preserves_pins_and_protects_region_last_tab(self):
+        self.assertTrue(self.workbench.setItemPinned("editor", "main", "welcome", True))
+        self.assertTrue(self.workbench.closeRegionGroup("editor", "main", "readme"))
+        self.assertEqual([tab["itemId"] for tab in self.workbench.tabRows("editor")], ["welcome"])
+        self.assertTrue(self.workbench.tabRows("editor")[0]["pinned"])
+        self.assertEqual(self.workbench.activeEditorTitle, "Welcome")
+        self.assertFalse(self.workbench.closeRegionGroup("editor", "main", "welcome"))
+
+        unpinned = WorkbenchModel()
+        self.assertTrue(unpinned.closeRegionGroup("editor", "main", "readme"))
+        self.assertEqual([tab["itemId"] for tab in unpinned.tabRows("editor")], ["readme"])
+        self.assertFalse(unpinned.closeRegionGroup("editor", "main", "missing"))
+
+    def test_close_group_prunes_empty_split_branch(self):
+        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
+        self.assertTrue(self.workbench.closeRegionGroup("editor", readme_group.id, "readme"))
+        layout = self.workbench._layouts["editor"]
+        layout.validate()
+        self.assertIsInstance(layout.root, GroupNode)
+        self.assertEqual(layout.root.id, "main")
+        self.assertEqual(layout.root.items, ["welcome"])
+
+    def test_views_can_be_grouped_and_selected_in_sidebar(self):
+        self.workbench.splitRegionGroup("sidebar", "main", "search", "main", "vertical", False)
+        search_group = self.workbench._layouts["sidebar"]._find_item_group("search")
+        self.assertNotEqual(search_group.id, "main")
+
+        self.assertTrue(self.workbench.moveRegionItemToGroup("sidebar", search_group.id, "search", "main"))
+        self.assertEqual(
+            [tab["itemId"] for tab in self.workbench.tabRows("sidebar")],
+            ["explorer", "source-control", "search"],
+        )
+        self.assertEqual(self.workbench.activeSidebarTitle, "Search")
+        self.assertTrue(self.workbench.selectRegionGroupItem("sidebar", "main", "explorer"))
+        self.assertEqual(self.workbench.activeSidebarTitle, "Explorer")
+
+    def test_new_tabs_can_be_added_to_a_group_and_selected(self):
+        self.assertFalse(self.workbench.addRegionGroupItem("sidebar", "missing", "", "Notes"))
+        self.assertFalse(self.workbench.addRegionGroupItem("sidebar", "main", "", "  "))
+
+        self.assertTrue(self.workbench.addRegionGroupItem("sidebar", "main", "", "New View"))
+        first = self.workbench.tabRows("sidebar")[-1]
+        self.assertTrue(first["itemId"].startswith("view-"))
+        self.assertEqual(first["title"], "New View")
+        self.assertTrue(first["selected"])
+
+        self.assertTrue(self.workbench.addRegionGroupItem("sidebar", "main", "", "New View"))
+        rows = self.workbench.tabRows("sidebar")
+        second = rows[-1]
+        self.assertEqual(second["title"], "New View 2")
+        self.assertNotEqual(first["itemId"], second["itemId"])
+        self.assertFalse(self.workbench.addRegionGroupItem("sidebar", "main", "explorer", "Explorer"))
+        self.assertTrue(self.workbench.selectRegionGroupItem("sidebar", "main", first["itemId"]))
+        self.assertEqual(self.workbench.activeSidebarTitle, "New View")
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertEqual(restored.tabRows("sidebar"), self.workbench.tabRows("sidebar"))
+
+    def test_hidden_views_preserve_group_order_and_restore_on_selection(self):
+        sidebar = self.workbench._layouts["sidebar"]
+        sidebar.add_item(DockItem("wide-view", "Wide View", min_width=600), "main")
+        self.assertEqual(self.workbench.sidebarMinimumWidth, 600)
+        self.assertTrue(self.workbench.selectItem("sidebar", "search"))
+
+        self.assertTrue(self.workbench.setItemVisible("sidebar", "wide-view", False))
+        self.assertEqual(self.workbench.sidebarMinimumWidth, 180)
+        self.assertTrue(self.workbench.setItemVisible("sidebar", "search", False))
+        self.assertEqual(self.workbench.activeSidebarTitle, "Source Control")
+        self.assertNotIn("search", [row["itemId"] for row in self.workbench.tabRows("sidebar")])
+        self.assertEqual(sidebar._find_group("main").items, ["explorer", "search", "source-control", "wide-view"])
+        self.assertEqual(
+            {row["itemId"] for row in json.loads(self.workbench.hiddenViewsJson)},
+            {"search", "wide-view"},
+        )
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertEqual(
+            {row["itemId"] for row in json.loads(restored.hiddenViewsJson)},
+            {"search", "wide-view"},
+        )
+        self.assertEqual(restored._layouts["sidebar"]._find_group("main").items, sidebar._find_group("main").items)
+        self.assertEqual(restored.sidebarMinimumWidth, 180)
+        self.assertTrue(restored.selectItem("sidebar", "search"))
+        self.assertEqual(restored.activeSidebarTitle, "Search")
+        self.assertNotIn(
+            "search", {row["itemId"] for row in json.loads(restored.hiddenViewsJson)}
+        )
+
+    def test_catalog_views_can_be_opened_and_moved_to_another_region(self):
+        self.assertFalse(self.workbench.openCatalogView("sidebar", "main", "missing"))
+        self.assertFalse(self.workbench.openCatalogView("sidebar", "missing", "outline"))
+
+        self.assertTrue(self.workbench.openCatalogView("sidebar", "main", "outline"))
+        self.assertEqual(self.workbench.activeSidebarTitle, "Outline")
+        self.assertTrue(self.workbench.openCatalogView("sidebar", "main", "outline"))
+        self.assertEqual(
+            [row["itemId"] for row in self.workbench.tabRows("sidebar")].count("outline"),
+            1,
+        )
+
+        self.assertTrue(self.workbench.openCatalogView("editor", "main", "outline"))
+        self.assertNotIn("outline", self.workbench._layouts["sidebar"].items)
+        self.assertIn("outline", self.workbench._layouts["editor"].items)
+        self.assertEqual(self.workbench.activeEditorTitle, "Outline")
+
+    def test_catalog_view_can_open_beside_without_replacing_source_group(self):
+        before = self.workbench.serializeLayout()
+        self.assertFalse(
+            self.workbench.openCatalogViewBeside("editor", "missing", "outline", "horizontal", False, 1200, 700)
+        )
+        self.assertFalse(
+            self.workbench.openCatalogViewBeside("sidebar", "main", "outline", "horizontal", False, 1200, 700)
+        )
+        self.assertFalse(
+            self.workbench.openCatalogViewBeside("editor", "main", "missing", "horizontal", False, 1200, 700)
+        )
+        self.assertFalse(
+            self.workbench.openCatalogViewBeside("editor", "main", "outline", "horizontal", False, 400, 700)
+        )
+        self.assertEqual(self.workbench.serializeLayout(), before)
+
+        self.assertTrue(
+            self.workbench.openCatalogViewBeside("editor", "main", "outline", "horizontal", False, 1200, 700)
+        )
+        layout = self.workbench._layouts["editor"]
+        self.assertEqual(layout._find_group("main").items, ["welcome", "readme"])
+        self.assertEqual(layout._find_group("main").active_item, "welcome")
+        beside_group = layout._find_item_group("outline")
+        self.assertNotEqual(beside_group.id, "main")
+        self.assertEqual(beside_group.items, ["outline"])
+        self.assertEqual(beside_group.active_item, "outline")
+        self.assertIsInstance(layout.root, SplitNode)
+        self.assertEqual(layout.root.orientation, "horizontal")
+
+        self.assertTrue(
+            self.workbench.openCatalogViewBeside("editor", "main", "outline", "horizontal", True, 1200, 700)
+        )
+        layout = self.workbench._layouts["editor"]
+        duplicate_id = next(item_id for item_id in layout.items if item_id.startswith("outline-beside-"))
+        self.assertEqual(layout._find_item_group(duplicate_id).active_item, duplicate_id)
+        self.assertEqual(layout._find_group("main").items, ["welcome", "readme"])
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertEqual(restored._layouts["editor"]._find_group("main").items, ["welcome", "readme"])
+        self.assertEqual(restored._layouts["editor"]._find_item_group("outline").items, ["outline"])
+        self.assertEqual(restored._layouts["editor"]._find_item_group(duplicate_id).items, [duplicate_id])
+
+    def test_locked_group_rejects_incoming_docks_and_persists_lock_state(self):
+        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        layout = self.workbench._layouts["editor"]
+        locked_group = layout._find_item_group("readme")
+        self.assertTrue(self.workbench.setRegionGroupLocked("editor", locked_group.id, True))
+        before = self.workbench.serializeLayout()
+
+        self.assertFalse(self.workbench.addRegionGroupItem("editor", locked_group.id, "", "Notes"))
+        self.assertFalse(self.workbench.openCatalogView("editor", locked_group.id, "outline"))
+        self.assertFalse(
+            self.workbench.addDockItemFromJson(
+                "editor", locked_group.id, json.dumps({"id": "custom", "title": "Custom"})
+            )
+        )
+        self.assertFalse(
+            self.workbench.canDockItemToGroup(
+                "editor", "welcome", "editor", locked_group.id, "", 1200, 700
+            )
+        )
+        self.assertFalse(
+            self.workbench.dockItemToGroup(
+                "editor", "welcome", "editor", locked_group.id, "", False, 1200, 700
+            )
+        )
+        self.assertEqual(self.workbench.serializeLayout(), before)
+        self.assertTrue(
+            self.workbench.openCatalogViewBeside(
+                "editor", locked_group.id, "timeline", "horizontal", False, 1200, 700
+            )
+        )
+        self.assertTrue(self.workbench._layouts["editor"]._find_group(locked_group.id).locked)
+        self.assertNotEqual(
+            self.workbench._layouts["editor"]._find_item_group("timeline").id,
+            locked_group.id,
+        )
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertTrue(restored._layouts["editor"]._find_group(locked_group.id).locked)
+        self.assertTrue(restored.moveRegionItemToGroup("editor", locked_group.id, "readme", "main"))
+        self.assertEqual(restored._layouts["editor"]._find_group("main").items, ["welcome", "readme"])
+
+    def test_workbench_schema_eleven_migrates_groups_as_unlocked(self):
+        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        target_group = self.workbench._layouts["editor"]._find_item_group("readme")
+        self.assertTrue(self.workbench.setRegionGroupLocked("editor", target_group.id, True))
+        legacy = json.loads(self.workbench.serializeLayout())
+        legacy["version"] = 11
+
+        def downgrade_region(layout_data):
+            layout_data["version"] = 4
+
+            def strip_lock(node):
+                if node["type"] == "group":
+                    node.pop("locked", None)
+                else:
+                    for child in node["children"]:
+                        strip_lock(child)
+
+            strip_lock(layout_data["root"])
+
+        for region_layout in legacy["regions"].values():
+            downgrade_region(region_layout)
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(json.dumps(legacy)))
+        self.assertFalse(restored._layouts["editor"]._find_group(target_group.id).locked)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+
+    def test_catalog_order_can_be_rearranged_and_persisted_without_moving_views(self):
+        self.assertTrue(self.workbench.openCatalogView("sidebar", "main", "outline"))
+        sidebar_state = self.workbench._layouts["sidebar"].to_dict()
+        catalog = json.loads(self.workbench.viewCatalogJson)
+        self.assertEqual([entry["viewId"] for entry in catalog], ["outline", "timeline", "extensions"])
+
+        self.assertTrue(self.workbench.moveCatalogView("extensions", 0))
+        self.assertFalse(self.workbench.moveCatalogView("missing", 0))
+        self.assertFalse(self.workbench.moveCatalogView("outline", -1))
+        self.assertFalse(self.workbench.moveCatalogView("outline", 3))
+        self.assertFalse(self.workbench.moveCatalogView("outline", True))
+        self.assertEqual(
+            [entry["viewId"] for entry in json.loads(self.workbench.viewCatalogJson)],
+            ["extensions", "outline", "timeline"],
+        )
+        self.assertEqual(self.workbench._layouts["sidebar"].to_dict(), sidebar_state)
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertEqual(restored.viewCatalogJson, self.workbench.viewCatalogJson)
+        self.assertEqual(restored._layouts["sidebar"].to_dict(), sidebar_state)
+
+    def test_configured_dock_items_expose_content_close_and_target_behavior(self):
+        descriptor = {
+            "id": "custom-search",
+            "title": "Custom Search",
+            "icon": "⌕",
+            "content": "Search provider content",
+            "min_width": 600,
+            "min_height": 220,
+            "close_behavior": "hide",
+            "allowed_targets": ["sidebar"],
+            "actions": [
+                {"id": "refresh", "title": "Refresh", "icon": "↻", "placement": "toolbar"},
+                {"id": "details", "title": "Details", "placement": "overflow"},
+            ],
+        }
+        triggered = []
+        self.workbench.itemActionTriggered.connect(
+            lambda region, item_id, action_id: triggered.append((region, item_id, action_id))
+        )
+        self.assertTrue(
+            self.workbench.addDockItemFromJson("sidebar", "main", json.dumps(descriptor))
+        )
+        row = next(row for row in self.workbench.tabRows("sidebar") if row["itemId"] == "custom-search")
+        self.assertEqual(row["icon"], "⌕")
+        self.assertEqual(row["content"], "Search provider content")
+        self.assertEqual(row["closeBehavior"], "hide")
+        self.assertEqual(row["allowedTargets"], ["sidebar"])
+        self.assertEqual([action["id"] for action in row["actions"]], ["refresh", "details"])
+        self.assertTrue(self.workbench.triggerItemAction("sidebar", "custom-search", "refresh"))
+        self.assertEqual(triggered, [("sidebar", "custom-search", "refresh")])
+        self.assertFalse(self.workbench.triggerItemAction("sidebar", "custom-search", "missing"))
+        self.assertEqual(self.workbench.sidebarMinimumWidth, 600)
+
+        before = self.workbench.serializeLayout()
+        self.assertFalse(self.workbench.moveItemToRegion("sidebar", "custom-search", "panel"))
+        self.assertEqual(self.workbench.serializeLayout(), before)
+        self.assertTrue(self.workbench.closeItem("sidebar", "custom-search"))
+        self.assertIn("custom-search", self.workbench._layouts["sidebar"].items)
+        self.assertIn(
+            "custom-search", {row["itemId"] for row in json.loads(self.workbench.hiddenViewsJson)}
+        )
+        self.assertEqual(self.workbench.sidebarMinimumWidth, 180)
+
+        fixed_descriptor = {
+            "id": "fixed-view",
+            "title": "Fixed View",
+            "close_behavior": "none",
+            "allowed_targets": ["sidebar"],
+        }
+        self.assertTrue(
+            self.workbench.addDockItemFromJson("sidebar", "main", json.dumps(fixed_descriptor))
+        )
+        fixed_row = next(row for row in self.workbench.tabRows("sidebar") if row["itemId"] == "fixed-view")
+        self.assertFalse(fixed_row["closable"])
+        self.assertFalse(self.workbench.closeItem("sidebar", "fixed-view"))
 
     def test_reordering_tabs_updates_model_order_and_active_tab(self):
         self.assertTrue(self.workbench.moveItem("sidebar", "source-control", 0))
@@ -67,6 +384,39 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(self.workbench.dropItem("editor", "welcome", "missing", True))
         self.assertFalse(self.workbench.dropItem("unknown-region", "welcome", "readme", False))
         self.assertEqual([tab["itemId"] for tab in self.workbench.tabRows("editor")], before)
+
+    def test_external_file_drop_validates_target_and_reuses_open_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.md"
+            path.write_text("sample file", encoding="utf-8")
+            file_url = QUrl.fromLocalFile(str(path)).toString()
+            before = self.workbench.serializeLayout()
+
+            self.assertFalse(self.workbench.openDroppedFile("invalid", "main", file_url, 500, 300))
+            self.assertFalse(self.workbench.openDroppedFile("editor", "missing", file_url, 500, 300))
+            self.assertFalse(self.workbench.openDroppedFile("editor", "main", "https://example.test/a", 500, 300))
+            self.assertFalse(
+                self.workbench.openDroppedFile("editor", "main", QUrl.fromLocalFile(str(path) + ".missing").toString(), 500, 300)
+            )
+            self.assertFalse(self.workbench.openDroppedFile("editor", "main", file_url, 120, 300))
+            self.assertFalse(self.workbench.openDroppedFile("editor", "main", file_url, 500, 100))
+            self.assertEqual(self.workbench.serializeLayout(), before)
+
+            self.assertTrue(self.workbench.openDroppedFile("editor", "main", file_url, 500, 300))
+            editor_layout = self.workbench._layouts["editor"]
+            file_id = next(item_id for item_id, item in editor_layout.items.items() if item.metadata.get("path") == str(path))
+            self.assertEqual(editor_layout.items[file_id].title, "notes.md")
+            self.assertEqual(editor_layout.items[file_id].content, str(path))
+            self.assertTrue(self.workbench.openDroppedFile("editor", "main", file_url, 500, 300))
+            self.assertEqual(sum(item.metadata.get("path") == str(path) for layout in self.workbench._layouts.values()
+                                 for item in layout.items.values()), 1)
+
+            self.assertTrue(self.workbench.openDroppedFile("sidebar", "main", file_url, 500, 300))
+            self.assertNotIn(file_id, self.workbench._layouts["editor"].items)
+            self.assertEqual(self.workbench._layouts["sidebar"].items[file_id].metadata["path"], str(path))
+            restored = WorkbenchModel()
+            self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+            self.assertEqual(restored._layouts["sidebar"].items[file_id].metadata["path"], str(path))
 
     def test_move_item_between_regions_updates_both_models(self):
         self.assertTrue(self.workbench.moveItemToRegion("sidebar", "search", "panel"))
@@ -111,6 +461,104 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(layout.root.id, replacement_group_id)
         self.assertEqual(self.workbench._group_ids["editor"], replacement_group_id)
         self.assertEqual([tab["itemId"] for tab in self.workbench.tabRows("editor")], ["readme", "welcome"])
+
+    def test_move_group_to_region_preserves_tabs_active_item_and_other_splits(self):
+        sidebar = self.workbench._layouts["sidebar"]
+        self.workbench.splitRegionGroup("sidebar", "main", "search", "main", "vertical", False)
+        search_group = sidebar._find_item_group("search")
+        sidebar.add_item(DockItem("search-notes", "Search Notes"), search_group.id)
+        sidebar.select_item(search_group.id, "search")
+        self.workbench.splitRegionGroup(
+            "sidebar", "main", "source-control", "main", "horizontal", False
+        )
+        self.workbench.splitRegionGroup("panel", "main", "output", "main", "horizontal", False)
+        source_group_id = sidebar._find_item_group("search").id
+        panel_root = self.workbench._layouts["panel"].root
+
+        self.assertTrue(
+            self.workbench.moveRegionGroupToRegion("sidebar", source_group_id, "panel")
+        )
+        sidebar_after = self.workbench._layouts["sidebar"]
+        sidebar_after.validate()
+        self.workbench._layouts["panel"].validate()
+        self.assertIsInstance(sidebar_after.root, SplitNode)
+        self.assertEqual(sidebar_after.root.orientation, "horizontal")
+        self.assertEqual(sidebar_after.root.children[0].id, "main")
+        self.assertEqual(sidebar_after.root.children[1].items, ["source-control"])
+        self.assertNotIn("search", sidebar_after.items)
+        self.assertNotIn("search-notes", sidebar_after.items)
+
+        panel = self.workbench._layouts["panel"]
+        self.assertIsInstance(panel.root, SplitNode)
+        self.assertEqual(panel.root.children[0].id, panel_root.id)
+        moved_group = panel._find_item_group("search")
+        self.assertEqual(moved_group.items, ["search", "search-notes"])
+        self.assertEqual(moved_group.active_item, "search")
+        self.assertFalse(self.workbench.moveRegionGroupToRegion("panel", moved_group.id, "panel"))
+
+        protected = WorkbenchModel()
+        before = protected.serializeLayout()
+        self.assertFalse(protected.moveRegionGroupToRegion("editor", "main", "panel"))
+        self.assertFalse(protected.moveRegionGroupToRegion("missing", "main", "panel"))
+        self.assertEqual(protected.serializeLayout(), before)
+
+    def test_move_group_to_empty_secondary_sidebar(self):
+        self.workbench.splitRegionGroup("sidebar", "main", "search", "main", "vertical", False)
+        search_group = self.workbench._layouts["sidebar"]._find_item_group("search")
+        self.assertTrue(
+            self.workbench.moveRegionGroupToRegion("sidebar", search_group.id, "secondary")
+        )
+        self.assertTrue(self.workbench.secondaryVisible)
+        self.assertEqual(self.workbench._layouts["secondary"].root.items, ["search"])
+        self.assertNotIn("search", self.workbench._layouts["sidebar"].items)
+
+    def test_reset_group_location_merges_into_base_and_preserves_nested_splits(self):
+        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.assertTrue(
+            self.workbench.dockItemToGroup("sidebar", "search", "editor", "main", "", False)
+        )
+        self.workbench.splitRegionGroup("editor", "main", "search", "main", "vertical", False)
+        readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
+        self.workbench.selectRegionGroupItem("editor", readme_group.id, "readme")
+
+        self.assertTrue(self.workbench.resetRegionGroupLocation("editor", readme_group.id))
+        layout = self.workbench._layouts["editor"]
+        layout.validate()
+        self.assertIsInstance(layout.root, SplitNode)
+        self.assertEqual(layout.root.orientation, "vertical")
+        self.assertEqual(layout._find_group("main").items, ["welcome", "readme"])
+        self.assertEqual(layout._find_group("main").active_item, "readme")
+        self.assertEqual(layout._find_item_group("search").items, ["search"])
+        self.assertTrue(self.workbench.resetRegionGroupLocation("editor", "main"))
+
+    def test_equalize_region_group_resets_its_parent_split(self):
+        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench._layouts["editor"].resize_split(split_id, [0.7, 0.3])
+        readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
+        self.assertTrue(self.workbench.equalizeRegionGroup("editor", readme_group.id))
+        self.assertEqual(self.workbench._layouts["editor"]._find_split(split_id).sizes, [0.5, 0.5])
+        self.assertFalse(self.workbench.equalizeRegionGroup("editor", "missing"))
+        self.assertFalse(WorkbenchModel().equalizeRegionGroup("editor", "main"))
+
+    def test_maximize_editor_group_is_transient_and_preserves_split_dimensions(self):
+        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench._layouts["editor"].resize_split(split_id, [0.7, 0.3])
+        target_group = self.workbench._layouts["editor"]._find_item_group("readme")
+        before = self.workbench.serializeLayout()
+
+        self.assertFalse(self.workbench.toggleEditorGroupMaximized("missing"))
+        self.assertTrue(self.workbench.toggleEditorGroupMaximized(target_group.id))
+        self.assertEqual(self.workbench.maximizedEditorGroupId, target_group.id)
+        self.assertEqual(self.workbench.serializeLayout(), before)
+        self.assertTrue(self.workbench.toggleEditorGroupMaximized("main"))
+        self.assertEqual(self.workbench.maximizedEditorGroupId, "main")
+        self.assertTrue(self.workbench.toggleEditorGroupMaximized("main"))
+        self.assertEqual(self.workbench.maximizedEditorGroupId, "")
+        self.assertEqual(self.workbench.serializeLayout(), before)
+
+        self.assertTrue(self.workbench.toggleEditorGroupMaximized(target_group.id))
+        self.assertTrue(self.workbench.closeRegionGroup("editor", target_group.id, "readme"))
+        self.assertEqual(self.workbench.maximizedEditorGroupId, "")
 
     def test_preview_replacement_promotion_pinning_and_persistence(self):
         self.assertTrue(self.workbench.openPreview("main", "preview-a", "Preview A"))
@@ -222,6 +670,25 @@ class WorkbenchModelTests(unittest.TestCase):
             self.workbench.dockItemToEditorGroup("sidebar", "search", "main", "horizontal", False, 500, 500)
         )
 
+    def test_can_dock_item_to_group_reports_minimum_aware_edge_targets(self):
+        before = self.workbench.serializeLayout()
+        self.assertFalse(
+            self.workbench.canDockItemToGroup("editor", "readme", "editor", "main", "horizontal", 599, 258)
+        )
+        self.assertTrue(
+            self.workbench.canDockItemToGroup("editor", "readme", "editor", "main", "horizontal", 600, 258)
+        )
+        self.assertFalse(
+            self.workbench.canDockItemToGroup("editor", "readme", "editor", "main", "vertical", 320, 475)
+        )
+        self.assertTrue(
+            self.workbench.canDockItemToGroup("editor", "readme", "editor", "main", "vertical", 320, 476)
+        )
+        self.assertFalse(
+            self.workbench.canDockItemToGroup("editor", "missing", "editor", "main", "vertical", 500, 500)
+        )
+        self.assertEqual(self.workbench.serializeLayout(), before)
+
     def test_region_visibility_toggles_independently(self):
         self.workbench.toggleRegion("sidebar")
         self.assertFalse(self.workbench.sidebarVisible)
@@ -233,6 +700,40 @@ class WorkbenchModelTests(unittest.TestCase):
         self.workbench.toggleRegion("unknown-region")
         self.assertFalse(self.workbench.panelVisible)
 
+    def test_hidden_regions_preserve_nested_groups_tabs_and_sizes(self):
+        self.workbench.splitRegionGroup("sidebar", "main", "search", "main", "vertical", False)
+        self.workbench.splitRegionGroup("panel", "main", "output", "main", "horizontal", False)
+        self.workbench.setRegionVisible("secondary", True)
+        self.workbench.openCatalogView("secondary", "main", "outline")
+        self.workbench.setRegionSize("sidebar", 320)
+        self.workbench.setRegionSize("secondary", 340)
+        self.workbench.setPanelExtent("height", 280)
+
+        expected_regions = {
+            region: layout.to_dict()
+            for region, layout in self.workbench._layouts.items()
+        }
+        for region in ("sidebar", "secondary", "panel"):
+            self.workbench.setRegionVisible(region, False)
+        self.assertEqual(self.workbench._layouts["sidebar"].to_dict(), expected_regions["sidebar"])
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertFalse(restored.sidebarVisible)
+        self.assertFalse(restored.secondaryVisible)
+        self.assertFalse(restored.panelVisible)
+        for region, expected in expected_regions.items():
+            self.assertEqual(restored._layouts[region].to_dict(), expected)
+
+        restored.setRegionVisible("sidebar", True)
+        restored.setRegionVisible("secondary", True)
+        restored.setRegionVisible("panel", True)
+        for region, expected in expected_regions.items():
+            self.assertEqual(restored._layouts[region].to_dict(), expected)
+        self.assertEqual(restored.sidebarWidth, 320)
+        self.assertEqual(restored.secondaryWidth, 340)
+        self.assertEqual(restored.panelHeight, 280)
+
     def test_secondary_sidebar_is_independent_and_persistent(self):
         self.assertFalse(self.workbench.secondaryVisible)
         self.assertEqual(self.workbench.tabRows("secondary"), [])
@@ -240,6 +741,9 @@ class WorkbenchModelTests(unittest.TestCase):
         self.workbench.setRegionSize("secondary", 340)
         self.assertTrue(self.workbench.moveItemToRegion("sidebar", "search", "secondary", 340, 500))
         self.assertEqual([tab["itemId"] for tab in self.workbench.tabRows("secondary")], ["search"])
+        self.assertTrue(self.workbench.moveItemToRegion("secondary", "search", "sidebar"))
+        self.assertEqual(self.workbench.tabRows("secondary"), [])
+        self.assertTrue(self.workbench.moveItemToRegion("sidebar", "search", "secondary", 340, 500))
 
         restored = WorkbenchModel()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
@@ -279,6 +783,35 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(restored.sidebarPosition, "right")
         self.assertEqual(restored.outerRegions, self.workbench.outerRegions)
 
+    def test_unified_workbench_tree_composes_regions_and_panel_splits(self):
+        tree = json.loads(self.workbench.workbenchLayoutJson)
+        root = tree["root"]
+        self.assertEqual(root["orientation"], "horizontal")
+        self.assertEqual(
+            [child.get("region", "center") for child in root["children"]],
+            ["sidebar", "center", "secondary"],
+        )
+        center = root["children"][1]
+        self.assertEqual(center["orientation"], "vertical")
+        self.assertEqual([child["region"] for child in center["children"]], ["editor", "panel"])
+
+        self.workbench.setSidebarPosition("right")
+        self.workbench.setPanelPosition("left")
+        tree = json.loads(self.workbench.workbenchLayoutJson)["root"]
+        self.assertEqual(
+            [child.get("region", "center") for child in tree["children"]],
+            ["secondary", "center", "sidebar"],
+        )
+        self.assertEqual(tree["children"][1]["orientation"], "horizontal")
+        self.assertEqual(
+            [child["region"] for child in tree["children"][1]["children"]],
+            ["panel", "editor"],
+        )
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertEqual(restored.workbenchLayoutJson, self.workbench.workbenchLayoutJson)
+
     def test_workbench_schema_five_migrates_activity_bar_defaults(self):
         old_state = json.loads(self.workbench.serializeLayout())
         old_state["version"] = 5
@@ -287,7 +820,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertTrue(restored.activityBarVisible)
         self.assertEqual(restored.activityBarPosition, "left")
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 7)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
 
     def test_workbench_schema_six_migrates_primary_sidebar_position(self):
         old_state = json.loads(self.workbench.serializeLayout())
@@ -296,7 +829,41 @@ class WorkbenchModelTests(unittest.TestCase):
         restored = WorkbenchModel()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(restored.sidebarPosition, "left")
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 7)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+
+    def test_workbench_schema_seven_migrates_unified_region_tree(self):
+        old_state = json.loads(self.workbench.serializeLayout())
+        old_state["version"] = 7
+        old_state.pop("layout_tree")
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
+        self.assertEqual(restored.outerRegions, self.workbench.outerRegions)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+        self.assertTrue(json.loads(restored.serializeLayout())["layout_tree"]["root"])
+
+    def test_workbench_schema_nine_migrates_hidden_view_state(self):
+        old_state = json.loads(self.workbench.serializeLayout())
+        old_state["version"] = 9
+        old_state.pop("hidden_items")
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
+        self.assertEqual(json.loads(restored.hiddenViewsJson), [])
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
+
+    def test_workbench_schema_ten_migrates_catalog_order(self):
+        old_state = json.loads(self.workbench.serializeLayout())
+        old_state["version"] = 10
+        old_state.pop("catalog_order")
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
+        self.assertEqual(
+            [entry["viewId"] for entry in json.loads(restored.viewCatalogJson)],
+            ["outline", "timeline", "extensions"],
+        )
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
 
     def test_panel_position_order_and_dimensions_round_trip(self):
         self.workbench.setPanelPosition("left")
@@ -330,6 +897,33 @@ class WorkbenchModelTests(unittest.TestCase):
         restored.setPanelMaximized(True)
         self.assertFalse(restored.panelMaximized)
 
+    def test_focus_mode_is_transient_and_does_not_change_saved_layout(self):
+        self.workbench.setRegionVisible("secondary", True)
+        self.workbench.setPanelMaximized(True)
+        saved = self.workbench.serializeLayout()
+        self.workbench.setFocusMode(True)
+        self.assertTrue(self.workbench.focusMode)
+        self.assertEqual(self.workbench.serializeLayout(), saved)
+        self.workbench.setFocusMode(False)
+        self.assertFalse(self.workbench.focusMode)
+        self.assertEqual(self.workbench.serializeLayout(), saved)
+
+    def test_reset_layout_restores_default_regions_and_catalog_state(self):
+        default = WorkbenchModel().serializeLayout()
+        self.workbench.setRegionVisible("secondary", True)
+        self.workbench.setSidebarPosition("right")
+        self.workbench.setPanelPosition("left")
+        self.workbench.openCatalogView("secondary", "main", "outline")
+        self.workbench.addRegionGroupItem("editor", "main", "", "Scratch")
+        self.workbench.setItemVisible("sidebar", "search", False)
+        self.workbench.moveCatalogView("extensions", 0)
+        self.workbench.setFocusMode(True)
+        self.assertNotEqual(self.workbench.serializeLayout(), default)
+
+        self.assertTrue(self.workbench.resetLayout())
+        self.assertFalse(self.workbench.focusMode)
+        self.assertEqual(self.workbench.serializeLayout(), default)
+
     def test_workbench_schema_two_migrates_panel_position_and_width(self):
         old_state = json.loads(self.workbench.serializeLayout())
         old_state["version"] = 2
@@ -351,7 +945,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(restored.panelAlignment, "center")
         self.assertFalse(restored.panelMaximized)
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 7)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
 
     def test_workbench_schema_four_migrates_panel_maximize_state(self):
         old_state = json.loads(self.workbench.serializeLayout())
@@ -375,7 +969,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(restored.secondaryVisible)
         self.assertEqual(restored.secondaryWidth, 250)
         self.assertEqual(restored.tabRows("secondary"), [])
-        self.assertEqual(json.loads(restored.serializeLayout())["version"], 7)
+        self.assertEqual(json.loads(restored.serializeLayout())["version"], 12)
 
     def test_workbench_layout_round_trip_preserves_tabs_visibility_and_sizes(self):
         self.workbench.moveItem("sidebar", "source-control", 0)
@@ -406,6 +1000,18 @@ class WorkbenchModelTests(unittest.TestCase):
         original = self.workbench.serializeLayout()
         corrupt = json.loads(original)
         corrupt["sizes"]["sidebar_width"] = "wide"
+        self.assertFalse(self.workbench.restoreLayout(json.dumps(corrupt)))
+        self.assertEqual(self.workbench.serializeLayout(), original)
+        corrupt = json.loads(original)
+        corrupt["hidden_items"] = ["missing-item"]
+        self.assertFalse(self.workbench.restoreLayout(json.dumps(corrupt)))
+        self.assertEqual(self.workbench.serializeLayout(), original)
+        corrupt = json.loads(original)
+        corrupt["catalog_order"] = ["outline", "outline", "timeline"]
+        self.assertFalse(self.workbench.restoreLayout(json.dumps(corrupt)))
+        self.assertEqual(self.workbench.serializeLayout(), original)
+        corrupt = json.loads(original)
+        corrupt["layout_tree"]["root"]["children"].pop()
         self.assertFalse(self.workbench.restoreLayout(json.dumps(corrupt)))
         self.assertEqual(self.workbench.serializeLayout(), original)
         self.assertFalse(self.workbench.restoreLayout("not json"))

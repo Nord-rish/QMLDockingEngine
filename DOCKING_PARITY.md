@@ -68,21 +68,21 @@ parity.
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
 | P0 | Stable dock item identity | Every view/editor has a stable unique ID independent of its title or current location. | Done | `DockItem.id` is independent of its title and group. |
-| P0 | Layout tree/model | Represent split containers, tab groups, dock regions, and dock items as explicit state, separate from QML presentation. | In progress | Each sidebar, editor, and panel region has a separate tree; a unified region tree is not modeled yet. |
+| P0 | Layout tree/model | Represent split containers, tab groups, dock regions, and dock items as explicit state, separate from QML presentation. | Done | `WorkbenchLayout` owns a unified shell tree for all four regions and composes their validated `DockLayout` content trees; QML ordering and persistence derive from that tree. |
 | P0 | Model mutations | Add, remove, move, reorder, split, merge, select, and resize operations update the model consistently. | Done | Covered by `tests/test_model.py`; empty groups are pruned and redundant splits collapsed. |
 | P0 | Invariant validation | Reject or repair duplicate IDs, empty invalid containers, cyclic structures, and invalid split ratios. | Done | `DockLayout.validate()` rejects malformed trees and invalid references; normal mutations prune empty groups. |
-| P0 | Minimum-size constraints | Resizing and docking respect per-view minimum dimensions and do not collapse required content. | In progress | Minima now propagate through editor, sidebar, and panel panes; infeasible cross-region and edge-split drops are rejected. Automated QML interaction coverage remains. |
-| P1 | Extensible dock items | A view can provide title, icon, content, close behavior, minimum size, and allowed dock targets without changing the engine. | Not started | |
+| P0 | Minimum-size constraints | Resizing and docking respect per-view minimum dimensions and do not collapse required content. | Done | Minima propagate through all region trees; infeasible drops are rejected, and headless QML tests cover split resizing plus temporary undersized-window recovery without layout loss. |
+| P1 | Extensible dock items | A view can provide title, icon, content, close behavior, minimum size, and allowed dock targets without changing the engine. | Done | `DockItem` descriptors serialize icon/content, close behavior, minimum dimensions, and allowed regions; `addDockItemFromJson` registers custom views and QML renders their icon/content. |
 
 ### 2. Workbench regions and visibility
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
 | P0 | Primary side bar | Show/hide a view region beside the editor; switch between its views without losing their state. | In progress | Initial model-backed view tabs, show/hide control, and content-derived minimum width; view content and lifecycle are placeholders. |
-| P0 | Editor area | Provide the central region for one or more editor groups. | In progress | Initial central editor tab group; split editor groups are not yet exposed in the workbench. |
+| P0 | Editor area | Provide the central region for one or more editor groups. | In progress | Nested editor groups are exposed through split targets and keyboard commands; editor content providers remain placeholders. |
 | P0 | Bottom panel | Provide a panel region for terminal/output-like views, with tabs or grouped views. | In progress | Initial model-backed panel tabs, resizable region, and content-derived minimum dimensions; content is placeholder. |
 | P1 | Secondary side bar | Show a second side region opposite the primary side bar and host views independently. | In progress | Independently visible, resizable, persistable, and supports its own recursive dock tree. |
-| P0 | Region visibility controls | Toggle primary side bar, secondary side bar, and panel independently; hidden regions restore their prior contents and sizes. | In progress | Primary sidebar, secondary sidebar, and panel toggle independently and retain sizes; hidden-group management remains. |
+| P0 | Region visibility controls | Toggle primary side bar, secondary side bar, and panel independently; hidden regions restore their prior contents and sizes. | Done | Hiding and restoring regions preserves nested groups, active tabs, tree state, and sizes across serialization; model and headless QML tests cover the lifecycle. |
 | P1 | Activity bar | Provide view-switching affordances, active-view indication, and configurable placement/visibility. | In progress | Sidebar-backed activity buttons switch views and indicate active items; left/right placement and visibility persist. Icons and a separate view catalog remain. |
 | P1 | Status bar | Reserve a bottom workbench strip that remains separate from dockable panel content. | Done | Fixed-height QML status strip remains outside the dock tree and panel maximize area. |
 | P1 | Panel position | Move the panel region to bottom, top, left, or right. | In progress | Position selector reflows the panel while retaining separate width/height and dock-tree state. |
@@ -94,74 +94,74 @@ parity.
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Tabbed groups | A dock group displays its items as tabs and shows exactly one selected item at a time. | In progress | Core model and initial QML workbench selection are wired; dynamic add/close/reorder UI remains. |
-| P0 | Select and close tabs | Select tabs; close one, close others, or close a group; select a predictable remaining tab after close. | In progress | Tabs can be selected and individually closed; the last tab in each initial region is protected. Close-others/group actions remain. |
-| P0 | Reorder tabs | Drag tabs within a group to reorder them; ordering is reflected in the model and persisted. | In progress | Pointer drag/drop and left/right controls update model order; persistence remains. |
-| P0 | Grouping views | Place multiple views in the same dock group and switch between them via tabs. | Not started | |
-| P0 | Move view between regions | Move a view from a side bar to another side bar, editor area, or panel, and back. | In progress | Tabs move between the initial sidebar, editor, and panel groups; secondary sidebar and arbitrary targets remain. |
-| P1 | View toolbar/actions | Allow dock items to contribute a toolbar and overflow actions without changing dock behavior. | Not started | |
-| P1 | Group context menu | Offer group-level actions such as close group, move group, and reset location. | Not started | |
-| P1 | Empty-group behavior | Define when an empty group disappears versus remains as a valid drop target; never leave an unusable blank region. | Not started | |
-| P1 | View visibility and ordering | Show/hide and reorder available views without losing their identity or saved placement. | Not started | |
+| P0 | Tabbed groups | A dock group displays its items as tabs and shows exactly one selected item at a time. | Done | QML groups support dynamic tab creation, selection, close actions, and reordering; model and headless QML tests cover the lifecycle. |
+| P0 | Select and close tabs | Select tabs; close one, close others, or close a group; select a predictable remaining tab after close. | Done | Tab context menus close other unpinned tabs in the group or close the group; pinned tabs are preserved and the last region tab is protected. |
+| P0 | Reorder tabs | Drag tabs within a group to reorder them; ordering is reflected in the model and persisted. | Done | Same-group insertion/reordering is covered in editor, sidebar, panel, and secondary sidebar groups; tab order is serialized. |
+| P0 | Grouping views | Place multiple views in the same dock group and switch between them via tabs. | Done | Center drops group views together; selection updates the active view. Model and headless QML tests cover grouping a split sidebar view and switching tabs. |
+| P0 | Move view between regions | Move a view from a side bar to another side bar, editor area, or panel, and back. | Done | Catalog views open in any selected group or move there from their current group; drag/drop supports all workbench regions, including an empty secondary sidebar. |
+| P1 | View toolbar/actions | Allow dock items to contribute a toolbar and overflow actions without changing dock behavior. | Done | `DockItem.actions` provides toolbar/overflow descriptors; QML renders them for the active item and emits `itemActionTriggered` without changing docking operations. |
+| P1 | Group context menu | Offer group-level actions such as close group, move group, and reset location. | Done | Close Group, Move Group to another region, and Reset Location are available; tab order/active item and unaffected split structure are preserved. |
+| P1 | Empty-group behavior | Define when an empty group disappears versus remains as a valid drop target; never leave an unusable blank region. | Done | Empty root groups remain reusable drop targets (including the optional secondary sidebar); empty non-root groups are pruned and redundant splits collapse. Close/move operations protect the final item in required regions. Model and QML tests cover empty-root persistence, UI recovery, and split pruning. |
+| P1 | View visibility and ordering | Show/hide and reorder available views without losing their identity or saved placement. | Done | Individual views can be hidden/restored without losing group placement; the Manage Views dialog reorders catalog entries without moving open views, and both states persist. |
 
 ### 4. Editor groups and split layouts
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Split editor group | Split a group left/right or above/below to create a neighboring group. | In progress | Four editor edge targets create model-backed groups; min-size-aware edge previews and split commands remain. |
-| P0 | Nested/grid layouts | Support more than two groups, including rows and columns, without limiting the model to one split. | In progress | The QML editor tree renders recursively and persists nested split sizes; broader layout operations remain. |
-| P0 | Resizable splitters | Resize neighboring groups interactively; preserve valid ratios and minimum sizes. | In progress | Qt Quick splitters update persisted ratios and respect model-derived editor minima; exhaustive recovery for undersized windows remains. |
-| P0 | Move editor tab between groups | Drag or command-move an editor tab to another group; the source group updates correctly. | In progress | Center drops move tabs between groups; edge drops split, and empty groups prune automatically. |
-| P1 | Open beside | Open an item in a new adjacent group without replacing the active group contents. | Not started | |
-| P1 | Equalize group sizes | Reset sibling group sizes to equal proportions. | Not started | |
-| P1 | Maximize/expand group | Temporarily expand the active group and restore all previous group dimensions. | Not started | |
-| P1 | Pinned tabs | Pin tabs, keep them before regular tabs, and protect them from bulk close operations. | In progress | Pin state persists, pinned tabs stay at the front, and the QML pin control is available; bulk-close behavior remains. |
+| P0 | Split editor group | Split a group left/right or above/below to create a neighboring group. | Done | Four edge targets show previews only when the minimum-size-aware model check passes; Ctrl+Alt+Arrow provides all four keyboard split directions. |
+| P0 | Nested/grid layouts | Support more than two groups, including rows and columns, without limiting the model to one split. | Done | Recursive trees now support group swaps, equal split distribution, directional neighbor lookup, and preserve sibling ratios through pruning; nested fixture and model tests cover the operations. |
+| P0 | Resizable splitters | Resize neighboring groups interactively; preserve valid ratios and minimum sizes. | Done | Nested horizontal/vertical split handles preserve independent ratios across resize and restore; headless tests cover minimum stops and temporary undersized-window recovery. |
+| P0 | Move editor tab between groups | Drag or command-move an editor tab to another group; the source group updates correctly. | Done | Center drops and Ctrl+Alt+Shift+Arrow move tabs between neighboring groups; source splits prune and keyboard focus follows the tab to its new group. |
+| P1 | Open beside | Open an item in a new adjacent group without replacing the active group contents. | Done | The editor group's Add View menu offers Open Beside for catalog views; it creates a neighboring group while preserving existing tabs and supports repeated instances with unique IDs. Model/QML tests cover validation and persistence. |
+| P1 | Equalize group sizes | Reset sibling group sizes to equal proportions. | Done | The group context menu equalizes the immediate parent split; nested split proportions remain unchanged. Model/QML tests cover the action. |
+| P1 | Maximize/expand group | Temporarily expand the active group and restore all previous group dimensions. | Done | The editor tab context menu maximizes a selected group without changing persisted split ratios; the action restores the previous tree, and other workbench regions remain visible. Model/QML tests verify transient state and pixel-size restoration. |
+| P1 | Pinned tabs | Pin tabs, keep them before regular tabs, and protect them from bulk close operations. | Done | Pin state persists, pinned tabs stay at the front, and Close Others/Close Group preserve pinned tabs. |
 | P1 | Preview tabs | Support a transient preview tab that is replaced by the next preview open, with explicit promotion to a regular tab. | Done | The Open Preview action replaces the group's prior preview; promotion and persistence are covered by model/QML tests. |
-| P2 | Locked groups | Prevent ordinary opens from replacing/moving into a locked group; persist the lock state. | Not started | |
+| P2 | Locked groups | Prevent ordinary opens/moves into locked groups and persist the lock state. | Done | Groups expose Lock/Unlock in the tab context menu. Add/catalog actions and drag/keyboard destinations reject locked groups; moves out remain allowed, while Open Beside creates an unlocked adjacent group. Core schema 5/workbench schema 12 persist the flag and migrate older groups unlocked. |
 | P2 | Split within an item | Allow a single editor item to show two synchronized or independently navigable panes if the item supports it. | Not started | Similar to VS Code Split Editor in Group |
 
 ### 5. Drag and drop
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Dock drop targets | Show clear preview targets for center/tab insertion and each edge/split direction. | In progress | Region targets and four edge zones are shown for editor, sidebar, and panel groups. Infeasible center/edge drops are rejected. |
-| P0 | Dock item drag | Drag a tab/view to reorder, group, split, or move to another region. | In progress | Same-region reorder, cross-region moves, and four-way splits for all three regions are implemented. |
-| P0 | Splitter drag | Resize split regions by dragging a visible divider with pointer feedback. | In progress | Workbench, editor, sidebar, and panel splitters update persisted dimensions/ratios. |
-| P1 | Whole-group drag | Move a complete editor/dock group while preserving its internal tabs and layout. | Not started | |
-| P1 | Cancel and invalid drops | Escape/cancel restores the original layout; invalid drops produce no partial mutation. | In progress | Escape cancels active tab drags; rejected drops leave layout untouched and show a timed message. Automated QML tests cover both paths. |
-| P1 | External file drop | Accept file URLs from the operating system where appropriate and open or add them according to the target. | Not started | |
+| P0 | Dock drop targets | Show clear preview targets for center/tab insertion and each edge/split direction. | Done | Center drops and minimum-aware four-edge previews are available across workbench groups; rejected drops leave layout state unchanged with feedback. |
+| P0 | Dock item drag | Drag a tab/view to reorder, group, split, or move to another region. | Done | Same-group insertion/reorder, center grouping, edge splitting, and cross-region moves are covered for editor, sidebar, panel, and secondary sidebar targets; rejected region drops show feedback. |
+| P0 | Splitter drag | Resize split regions by dragging a visible divider with pointer feedback. | Done | Explicit SplitView handles provide hover/pressed color feedback, orientation-aware resize cursors, and accessible Splitter roles. Headless QML tests drag outer sidebar, secondary sidebar, panel (horizontal/vertical), and nested editor handles; constraints and persisted dimensions/ratios are verified. |
+| P1 | Whole-group drag | Move a complete editor/dock group while preserving its internal tabs and layout. | Done | Each group's drag handle moves it to another visible region as a separate group; tabs, active item, unaffected source splits, and target tree are covered by headless QML/model tests. |
+| P1 | Cancel and invalid drops | Escape/cancel restores the original layout; invalid drops produce no partial mutation. | Done | Escape cancels tab and whole-group drags without mutation. Undersized tab/group targets reject atomically and show feedback; headless QML tests cover both drag types. |
+| P1 | External file drop | Accept file URLs from the operating system where appropriate and open or add them according to the target. | Done | File URLs are validated as existing local files, opened once with stable path-based IDs, and added to the receiving group across workbench regions; invalid URLs and undersized targets are non-mutating. Backend and synthetic QML drop-event tests cover these paths. |
 | P2 | Tear-off/floating drop | Dropping outside the main window can detach supported content into a native floating window. | Not started | Platform-sensitive |
 
 ### 6. Layout persistence and recovery
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Save layout | Persist region visibility, split tree, sizes, tab order, active tabs, and dock locations. | In progress | App saves a versioned workbench envelope to `QSettings` on exit; workspace scoping and future region types remain. |
-| P0 | Restore layout | Reopen the app with the prior valid layout and active selections. | In progress | `QSettings` restore runs before QML load; tabs, visibility, region sizes, panel position, and split trees are covered by round-trip tests. |
-| P0 | Versioned schema | Layout state has a schema version and a migration path when the model changes. | In progress | Core layouts use schema 1; workbench schema 7 migrates schema-1 through schema-6 saves with newer region and panel defaults. |
-| P0 | Corrupt-state recovery | Invalid or stale state falls back safely to a usable default and does not prevent startup. | In progress | `WorkbenchModel.restoreLayout()` rejects invalid data atomically; startup continues with the default layout. |
-| P1 | Reset layout | Provide a command/action to restore default view locations and a predictable default layout. | Not started | VS Code Reset View Locations |
-| P1 | Workspace vs user state | Define which layout choices are global and which are saved per workspace; avoid leaking one workspace's layout into another. | Not started | |
+| P0 | Save layout | Persist region visibility, split tree, sizes, tab order, active tabs, and dock locations. | Done | The versioned workbench envelope is saved to `QSettings`, keyed by workspace when supplied; the no-workspace key remains compatible. |
+| P0 | Restore layout | Reopen the app with the prior valid layout and active selections. | Done | Startup restores the selected workspace's layout before QML load; invalid saves fall back to the default workbench. |
+| P0 | Versioned schema | Layout state has a schema version and a migration path when the model changes. | Done | Core schema 5/workbench schema 12 persist group locks alongside the unified region tree, hidden-view state, and catalog order; schema-1 through schema-11 workbench saves migrate atomically with groups defaulting unlocked. |
+| P0 | Corrupt-state recovery | Invalid or stale state falls back safely to a usable default and does not prevent startup. | Done | The workspace-aware startup restore helper rejects invalid QSettings values atomically and leaves the default workbench intact; covered by persistence tests. |
+| P1 | Reset layout | Provide a command/action to restore default view locations and a predictable default layout. | Done | The toolbar/dialog and Ctrl+Alt+R command reset to the built-in layout only after confirmation; cancel leaves state unchanged. |
+| P1 | Workspace vs user state | Define which layout choices are global and which are saved per workspace; avoid leaking one workspace's layout into another. | Done | All workbench layout choices are scoped to the supplied workspace path; the legacy user-wide layout is used only when no workspace is supplied. `tests/test_persistence.py` verifies isolation. |
 | P2 | Named presets | Save, select, and restore named layouts. | Not started | |
 
 ### 7. Commands, focus, and accessibility
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Keyboard focus model | Focus can move between regions, groups, tabs, and content with a visible focus indicator. | In progress | F6 and region shortcuts focus tabs; arrow navigation and focus indicators are covered. Content focus cycling remains. |
-| P1 | Dock commands | Expose show/hide, focus, move view, split, close, maximize, reset, and navigation actions through commands. | In progress | Region focus/move, editor split, tab close, panel maximize, and visibility commands have shortcuts; reset/menu coverage remains. |
-| P1 | Keyboard docking | Provide keyboard-accessible alternatives to drag-based view movement and group selection. | In progress | Ctrl+Alt+1/2/3/0 moves focused tabs; Ctrl+Alt+Arrow splits editor tabs; cross-group selection remains limited. |
-| P1 | Tab keyboard behavior | Support keyboard selection, close, and reorder where feasible; avoid trapping focus in dock chrome. | In progress | Arrow selection, Alt+Arrow reorder, and Ctrl+W close are available; full tab-order audit remains. |
-| P1 | Accessible semantics | Name regions and controls; expose selected/expanded state and logical tab order to assistive technology. | In progress | Regions, tabs, activity buttons, and actions have accessible names/selection; screen-reader testing remains. |
-| P1 | High-DPI and scaling | Controls, hit targets, and splitters remain usable at supported display scale factors. | Not started | |
+| P0 | Keyboard focus model | Focus can move between regions, groups, tabs, and content with a visible focus indicator. | Done | F6/region shortcuts, arrow tab navigation, and Tab/Shift+Tab cycling between a tab and its group content are covered with a visible content focus border. |
+| P1 | Dock commands | Expose show/hide, focus, move view, split, close, maximize, reset, and navigation actions through commands. | Done | Region/group focus and moves, four-way splits, tab close, panel maximize, visibility, F6 navigation, and reset-layout shortcuts are covered. |
+| P1 | Keyboard docking | Provide keyboard-accessible alternatives to drag-based view movement and group selection. | Done | Ctrl+Alt+Shift+G opens an accessible destination-group menu navigable by arrow keys/Enter; selected tabs move to the chosen visible group, focus follows, and invalid minimum-size targets are non-mutating. Existing region moves and split shortcuts remain available. |
+| P1 | Tab keyboard behavior | Support keyboard selection, close, and reorder where feasible; avoid trapping focus in dock chrome. | Done | Arrow keys select tabs, Alt+Arrow reorders and restores focus, and Ctrl+W closes and focuses the selected remainder. Tab order includes pin/move/close controls and group content; Shift+Tab leaves content and returns through the chrome. Regression tests cover traversal and focus restoration. |
+| P1 | Accessible semantics | Name regions and controls; expose selected/expanded state and logical tab order to assistive technology. | In progress | Regions, groups, tab lists/tabs, actions, and rejection alerts now expose roles/names and selected/expanded state. Qt accessibility-interface tests cover names, roles, checked/selected state, and focus order; real screen-reader testing remains outstanding. |
+| P1 | High-DPI and scaling | Controls, hit targets, and splitters remain usable at supported display scale factors. | Done | A subprocess QML smoke test at 125%, 150%, and 200% checks loaded panes, tab/button hit sizes, and a working editor splitter. |
 | P2 | Reduced-motion preference | Avoid or reduce layout animation when the system requests reduced motion. | Not started | |
 
 ### 8. Workbench modes and advanced behavior
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P1 | Full screen integration | Full-screen mode does not corrupt or reset docking state. | Not started | Native window behavior |
-| P1 | Focus/Zen mode | Hide configurable workbench chrome and restore it exactly when the mode is exited. | Not started | VS Code Zen Mode |
+| P1 | Full screen integration | Full-screen mode does not corrupt or reset docking state. | Done | The toolbar toggles native full screen; headless QML tests verify region/group layout state survives enter/exit transitions. |
+| P1 | Focus/Zen mode | Hide configurable workbench chrome and restore it exactly when the mode is exited. | Done | Focus Mode hides sidebars, panel, activity bar, toolbar, and status bar without mutating persisted layout; button and Ctrl+Alt+Z restore the prior state. |
 | P2 | Centered editor layout | Constrain and center the editor content area without changing dock item ownership or stored dimensions. | Not started | |
 | P2 | Floating windows | Detach supported groups/views into separate native windows, then re-dock or restore them. | Not started | Requires multi-window lifecycle design |
 | P2 | Density/compact mode | Offer compact/default spacing without changing the underlying layout model. | Not started | |
@@ -170,13 +170,13 @@ parity.
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Model unit tests | Cover each model mutation, invariant, min-size rule, and failure/rollback path. | In progress | Initial standard-library unit suite covers the core model operations and validation paths. |
-| P0 | Serialization tests | Round-trip representative nested layouts; test old versions, malformed data, and missing dock items. | In progress | Core/workbench round-trips, unknown references, unsupported versions, malformed JSON, and fallback are covered. |
-| P0 | Interaction tests | Exercise tab selection/close/reorder, edge docking, splitting, resizing, and cancel behavior. | In progress | Unit and headless QML tests cover selection/close/reorder, cross-region moves, four-way splits, constrained resizing, keyboard actions, preview/pinned tabs, cancellation, and rejected drops. |
-| P0 | Layout regression fixtures | Keep representative default, split, multi-region, and restored layouts as regression cases. | Not started | |
-| P1 | QML integration tests | Verify model changes update the scene graph and input/focus state without stale or duplicate views. | In progress | `tests/test_qml_interactions.py` runs the real QML scene headlessly and checks tab/group changes and constrained splitters. Focus/accessibility coverage remains. |
-| P1 | Performance baseline | Validate interaction and restore time with many tabs and nested groups; avoid unnecessary full-tree rebuilds. | Not started | |
-| P1 | Manual accessibility pass | Check keyboard-only use, screen-reader names/states, focus restoration, and scaling. | Not started | |
+| P0 | Model unit tests | Cover each model mutation, invariant, min-size rule, and failure/rollback path. | Done | `tests/test_model.py` covers insertion and pin boundaries, split/merge/resize rollback, subtree minima, empty-root reuse, preview conflicts, and strict schema decoding. |
+| P0 | Serialization tests | Round-trip representative nested layouts; test old versions, malformed data, and missing dock items. | Done | Core/workbench round-trips, schemas 1-10, nested layout fixtures, hidden-view/catalog state, unknown references, malformed JSON, and atomic fallback are covered. |
+| P0 | Interaction tests | Exercise tab selection/close/reorder, edge docking, splitting, resizing, and cancel behavior. | Done | Model and headless QML tests cover selection/close/reorder, bulk actions, group moves, hidden/custom views, all region drops, four-way min-aware splits, nested resizing, focus, previews/pins, cancellation, and invalid-drop feedback. |
+| P0 | Layout regression fixtures | Keep representative default, split, multi-region, and restored layouts as regression cases. | Done | `tests/layout_fixtures.py` defines deterministic default and nested multi-region snapshots plus a restored-state fixture; `test_layout_fixtures.py` validates and round-trips them. |
+| P1 | QML integration tests | Verify model changes update the scene graph and input/focus state without stale or duplicate views. | In progress | Headless tests cover tab/content focus cycling, accessible region/tab/activity and toolbar names/states, keyboard context menus, group moves, and constrained nested splitters; screen-reader and broader stale-view audits remain. |
+| P1 | Performance baseline | Validate interaction and restore time with many tabs and nested groups; avoid unnecessary full-tree rebuilds. | Done | `benchmarks/layout_benchmark.py` reports 500-tab and 48-group construction/serialize/restore/minimum-size timings; reference results are in `benchmarks/BASELINE.md` and a smaller smoke workload is tested. |
+| P1 | Manual accessibility pass | Check keyboard-only use, screen-reader names/states, focus restoration, and scaling. | In progress | Automated Qt accessibility-interface checks cover names, roles, checked/focus states, context-menu keyboard access, and 125%-200% scaling; real screen-reader testing remains. |
 
 ## Suggested milestones
 

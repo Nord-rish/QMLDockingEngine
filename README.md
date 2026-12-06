@@ -14,8 +14,11 @@ currently provides:
   sizes, and four-way edge docking in each dock region.
 - Tab selection, close, pin/preview behavior, pointer and keyboard reordering,
   cross-region moves, and minimum-size validation for drops.
-- Keyboard region focus and docking commands, Escape-to-cancel, and visible
-  feedback when a drop is rejected.
+- Keyboard region focus and docking commands, including the Ctrl+Alt+Shift+G
+  destination-group picker (use the arrow keys and Enter), Escape-to-cancel, and
+  visible feedback when a drop is rejected.
+- Tab/Shift+Tab traverse tab controls and group content; Ctrl+W closes the
+  focused tab, and Alt+Arrow reorders it while preserving focus.
 - Versioned layout persistence through `QSettings`, including migration of
   older saved workbench layouts.
 
@@ -62,6 +65,15 @@ qml-docking-engine
 You can also run from the source checkout with `python -m qml_docking_engine`.
 The legacy `python main.py` entry point is kept for convenience.
 
+To keep layouts separate between workspaces, pass a workspace path:
+
+```bash
+qml-docking-engine --workspace path/to/workspace
+```
+
+The same value can be supplied through `QMLDOCKINGENGINE_WORKSPACE`. When no
+workspace is specified, the app continues using the existing user-wide layout.
+
 ## Core model
 
 `DockLayout` is independent of QML presentation objects:
@@ -76,6 +88,37 @@ layout.split_group("main", "search", "search-group", orientation="horizontal")
 
 saved_state = layout.to_json()
 restored = DockLayout.from_json(saved_state)
+```
+
+Items can also describe their tab icon, content text, close behavior, minimum
+size, allowed workbench regions, and actions. The QML adapter accepts the same
+descriptor as JSON through `WorkbenchModel.addDockItemFromJson`. Toolbar and
+overflow actions are rendered for the active item; connect to
+`itemActionTriggered` to handle action IDs in the application:
+
+```python
+import json
+from qml_docking_engine.workbench import WorkbenchModel
+
+workbench = WorkbenchModel()
+workbench.addDockItemFromJson(
+    "sidebar",
+    "main",
+    json.dumps({
+        "id": "custom-search",
+        "title": "Custom Search",
+        "icon": "⌕",
+        "content": "Search provider content",
+        "min_width": 220,
+        "min_height": 140,
+        "close_behavior": "hide",
+        "allowed_targets": ["sidebar", "editor"],
+        "actions": [
+            {"id": "refresh", "title": "Refresh", "icon": "↻", "placement": "toolbar"},
+            {"id": "details", "title": "Details", "placement": "overflow"},
+        ],
+    }),
+)
 ```
 
 ## Tests and project notes

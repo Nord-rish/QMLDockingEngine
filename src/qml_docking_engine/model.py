@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 5
+DOCK_TARGETS = ("sidebar", "secondary", "editor", "panel")
 
 
 class LayoutError(ValueError):
@@ -40,6 +41,11 @@ class DockItem:
     metadata: Dict[str, Any] = field(default_factory=dict)
     pinned: bool = False
     preview: bool = False
+    icon: str = ""
+    content: str = ""
+    close_behavior: str = "close"
+    allowed_targets: List[str] = field(default_factory=lambda: list(DOCK_TARGETS))
+    actions: List[Dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str) or not self.id.strip():
@@ -58,15 +64,43 @@ class DockItem:
             raise LayoutError("pinned and preview flags must be booleans")
         if self.pinned and self.preview:
             raise LayoutError("a dock item cannot be pinned and preview at the same time")
+        if not isinstance(self.icon, str) or not isinstance(self.content, str):
+            raise LayoutError("dock item icon and content must be strings")
+        if self.close_behavior not in ("close", "hide", "none"):
+            raise LayoutError("dock item close behavior must be close, hide, or none")
+        if (
+            not isinstance(self.allowed_targets, list)
+            or any(not isinstance(target, str) or target not in DOCK_TARGETS for target in self.allowed_targets)
+            or len(self.allowed_targets) != len(set(self.allowed_targets))
+        ):
+            raise LayoutError("dock item allowed targets must be unique known regions")
+        if not isinstance(self.actions, list):
+            raise LayoutError("dock item actions must be a list")
+        action_ids = set()
+        for action in self.actions:
+            if not isinstance(action, dict):
+                raise LayoutError("dock item actions must be objects")
+            action_id = action.get("id")
+            title = action.get("title")
+            icon = action.get("icon", "")
+            placement = action.get("placement", "toolbar")
+            if not isinstance(action_id, str) or not action_id.strip() or action_id in action_ids:
+                raise LayoutError("dock item action ids must be unique non-empty strings")
+            if not isinstance(title, str) or not title.strip() or not isinstance(icon, str):
+                raise LayoutError("dock item action title and icon must be strings")
+            if placement not in ("toolbar", "overflow"):
+                raise LayoutError("dock item action placement must be toolbar or overflow")
+            action_ids.add(action_id)
 
 
 @dataclass
 class GroupNode:
-    """A tab group; exactly one member is active when the group is non-empty."""
+    """A tab group with optional incoming-drop protection."""
 
     id: str = field(default_factory=_new_id)
     items: List[str] = field(default_factory=list)
     active_item: Optional[str] = None
+    locked: bool = False
 
 
 @dataclass
@@ -98,6 +132,8 @@ class DockLayout:
         if self._find_node(item.id) is not None:
             raise LayoutError("duplicate layout id: {}".format(item.id))
         group = self._find_group(group_id)
+        if group.locked:
+            raise LayoutError("target group is locked")
         if item.preview and any(self.items[item_id].preview for item_id in group.items):
             raise LayoutError("a group can contain at most one preview item")
         requested = self._insertion_index(index, len(group.items))
@@ -109,7 +145,7 @@ class DockLayout:
         self.validate()
 
     def remove_item(self, item_id: str) -> DockItem:
-        """Remove an item, pruning empty groups and redundant split branches."""
+        """Remove an item; retain an empty root as a drop target and prune split children."""
         if item_id not in self.items:
             raise LayoutError("unknown dock item id: {}".format(item_id))
         group = self._find_item_group(item_id)
@@ -123,7 +159,7 @@ class DockLayout:
         return item
 
     def move_item(self, item_id: str, target_group_id: str, index: Optional[int] = None) -> None:
-        """Move an item between groups or reorder it in its existing group."""
+        """Move/reorder an item, retaining an emptied root but pruning non-root groups."""
         source = self._find_item_group(item_id)
         target = self._find_group(target_group_id)
         item = self.items[item_id]
@@ -138,6 +174,8 @@ class DockLayout:
             source.items.insert(position, item_id)
             source.active_item = item_id
         else:
+            if target.locked:
+                raise LayoutError("target group is locked")
             if item.preview and any(self.items[existing].preview for existing in target.items):
                 raise LayoutError("target group already has a preview item")
             target_pinned_count = sum(1 for existing in target.items if self.items[existing].pinned)
@@ -181,6 +219,8 @@ class DockLayout:
         if item.id in self.items or self._find_node(item.id) is not None:
             raise LayoutError("duplicate dock item id: {}".format(item.id))
         group = self._find_group(group_id)
+        if group.locked:
+            raise LayoutError("target group is locked")
         item.pinned = False
         item.preview = True
         preview_ids = [existing for existing in group.items if self.items[existing].preview]
@@ -243,6 +283,8 @@ class DockLayout:
         target = self._find_group(target_group_id)
         if source is target:
             raise LayoutError("cannot merge a group into itself")
+        if target.locked:
+            raise LayoutError("target group is locked")
         if sum(1 for item_id in source.items + target.items if self.items[item_id].preview) > 1:
             raise LayoutError("merged group would contain multiple preview items")
         position = self._insertion_index(index, len(target.items))
@@ -255,6 +297,106 @@ class DockLayout:
         source.active_item = None
         self._prune_empty_group(source.id)
         self.validate()
+
+    def set_group_locked(self, group_id: str, locked: bool) -> None:
+        if type(locked) is not bool:
+            raise LayoutError("group lock state must be a boolean")
+        group = self._find_group(group_id)
+        group.locked = locked
+        self.validate()
+
+    def swap_groups(self, first_group_id: str, second_group_id: str) -> None:
+        """Swap two group nodes in the tree without changing their split ratios."""
+        first = self._find_group(first_group_id)
+        second = self._find_group(second_group_id)
+        if first is second:
+            raise LayoutError("cannot swap a group with itself")
+
+        def swapped(node: LayoutNode) -> LayoutNode:
+            if isinstance(node, GroupNode):
+                if node is first:
+                    return second
+                if node is second:
+                    return first
+                return node
+            return SplitNode(
+                id=node.id,
+                orientation=node.orientation,
+                children=[swapped(child) for child in node.children],
+                sizes=list(node.sizes),
+            )
+
+        previous_root = self.root
+        self.root = swapped(self.root)
+        try:
+            self.validate()
+        except LayoutError:
+            self.root = previous_root
+            raise
+
+    def distribute_split(self, split_id: str, extent: Optional[float] = None) -> None:
+        """Set all children of a split to equal proportions, respecting minima."""
+        split = self._find_split(split_id)
+        self.resize_split(split_id, [1.0] * len(split.children), extent)
+
+    def neighboring_group(self, group_id: str, direction: str) -> Optional[str]:
+        """Find the closest group in a direction using normalized tree geometry."""
+        if direction not in ("left", "right", "up", "down"):
+            raise LayoutError("direction must be left, right, up, or down")
+        self._find_group(group_id)
+        boxes = {}
+
+        def visit(node: LayoutNode, x: float, y: float, width: float, height: float) -> None:
+            if isinstance(node, GroupNode):
+                boxes[node.id] = (x, y, width, height)
+                return
+            cursor = 0.0
+            for child, size in zip(node.children, node.sizes):
+                if node.orientation == "horizontal":
+                    visit(child, x + width * cursor, y, width * size, height)
+                else:
+                    visit(child, x, y + height * cursor, width, height * size)
+                cursor += size
+
+        visit(self.root, 0.0, 0.0, 1.0, 1.0)
+        source = boxes[group_id]
+        source_x, source_y, source_width, source_height = source
+        source_center_x = source_x + source_width / 2
+        source_center_y = source_y + source_height / 2
+        candidates = []
+        for candidate_id, (x, y, width, height) in boxes.items():
+            if candidate_id == group_id:
+                continue
+            center_x = x + width / 2
+            center_y = y + height / 2
+            if direction == "left":
+                if center_x >= source_center_x:
+                    continue
+                distance = source_x - (x + width)
+                overlap = min(source_y + source_height, y + height) - max(source_y, y)
+                offset = abs(center_y - source_center_y)
+            elif direction == "right":
+                if center_x <= source_center_x:
+                    continue
+                distance = x - (source_x + source_width)
+                overlap = min(source_y + source_height, y + height) - max(source_y, y)
+                offset = abs(center_y - source_center_y)
+            elif direction == "up":
+                if center_y >= source_center_y:
+                    continue
+                distance = source_y - (y + height)
+                overlap = min(source_x + source_width, x + width) - max(source_x, x)
+                offset = abs(center_x - source_center_x)
+            else:
+                if center_y <= source_center_y:
+                    continue
+                distance = y - (source_y + source_height)
+                overlap = min(source_x + source_width, x + width) - max(source_x, x)
+                offset = abs(center_x - source_center_x)
+            candidates.append((overlap <= 0, max(0.0, distance), offset, candidate_id))
+        if not candidates:
+            return None
+        return min(candidates)[3]
 
     def resize_split(self, split_id: str, sizes: List[float], extent: Optional[float] = None) -> None:
         """Set split proportions, optionally enforcing child minimum sizes in pixels."""
@@ -303,6 +445,8 @@ class DockLayout:
                 raise LayoutError("duplicate layout id: {}".format(node.id))
             node_ids.add(node.id)
             if isinstance(node, GroupNode):
+                if type(node.locked) is not bool:
+                    raise LayoutError("group lock state must be a boolean")
                 if not isinstance(node.items, list):
                     raise LayoutError("group items must be a list")
                 if node.items and node.active_item not in node.items:
@@ -368,6 +512,11 @@ class DockLayout:
                     "metadata": copy.deepcopy(item.metadata),
                     "pinned": item.pinned,
                     "preview": item.preview,
+                    "icon": item.icon,
+                    "content": item.content,
+                    "close_behavior": item.close_behavior,
+                    "allowed_targets": list(item.allowed_targets),
+                    "actions": copy.deepcopy(item.actions),
                 }
                 for item_id, item in self.items.items()
             },
@@ -385,7 +534,8 @@ class DockLayout:
         try:
             if not isinstance(data, dict):
                 raise LayoutFormatError("layout must be a JSON object")
-            if data.get("version") not in (1, SCHEMA_VERSION):
+            version = data.get("version")
+            if type(version) is not int or version not in (1, 2, 3, 4, SCHEMA_VERSION):
                 raise LayoutFormatError("unsupported layout schema version")
             raw_items = data.get("items")
             if not isinstance(raw_items, dict):
@@ -402,6 +552,11 @@ class DockLayout:
                     metadata=raw.get("metadata", {}),
                     pinned=raw.get("pinned", False),
                     preview=raw.get("preview", False),
+                    icon=raw.get("icon", ""),
+                    content=raw.get("content", ""),
+                    close_behavior=raw.get("close_behavior", "close"),
+                    allowed_targets=list(raw.get("allowed_targets", DOCK_TARGETS)),
+                    actions=copy.deepcopy(raw.get("actions", [])),
                 )
             root = cls._node_from_dict(data.get("root"))
             return cls(root, items)
@@ -513,6 +668,7 @@ class DockLayout:
             raise LayoutError("unknown layout node id: {}".format(node_id))
 
     def _prune_empty_group(self, group_id: str) -> None:
+        """Remove an empty non-root group and collapse its one-child split ancestors."""
         if self.root.id == group_id:
             return
 
@@ -537,7 +693,13 @@ class DockLayout:
     @staticmethod
     def _node_to_dict(node: LayoutNode) -> Dict[str, Any]:
         if isinstance(node, GroupNode):
-            return {"type": "group", "id": node.id, "items": list(node.items), "active_item": node.active_item}
+            return {
+                "type": "group",
+                "id": node.id,
+                "items": list(node.items),
+                "active_item": node.active_item,
+                "locked": node.locked,
+            }
         return {
             "type": "split",
             "id": node.id,
@@ -555,7 +717,12 @@ class DockLayout:
             items = data.get("items")
             if not isinstance(items, list):
                 raise LayoutFormatError("group items must be a list")
-            return GroupNode(id=data.get("id"), items=list(items), active_item=data.get("active_item"))
+            return GroupNode(
+                id=data.get("id"),
+                items=list(items),
+                active_item=data.get("active_item"),
+                locked=data.get("locked", False),
+            )
         if kind == "split":
             children = data.get("children")
             sizes = data.get("sizes")
@@ -568,3 +735,218 @@ class DockLayout:
                 sizes=list(sizes),
             )
         raise LayoutFormatError("unknown layout node type")
+
+
+@dataclass
+class WorkbenchRegionNode:
+    """A leaf in the workbench-wide tree that owns one region layout."""
+
+    id: str
+    region: str
+
+
+@dataclass
+class WorkbenchSplitNode:
+    """A split in the workbench shell tree, above the per-region dock trees."""
+
+    id: str
+    orientation: str
+    children: List[Union["WorkbenchRegionNode", "WorkbenchSplitNode"]]
+    sizes: List[float]
+
+
+WorkbenchTreeNode = Union[WorkbenchRegionNode, WorkbenchSplitNode]
+
+
+class WorkbenchLayout:
+    """Unified shell tree that composes the workbench's dock-region layouts."""
+
+    REGIONS = frozenset(("sidebar", "secondary", "editor", "panel"))
+
+    def __init__(self, regions: Dict[str, DockLayout], root: WorkbenchTreeNode) -> None:
+        self.regions = regions
+        self.root = root
+        self.validate()
+
+    @classmethod
+    def from_preferences(
+        cls,
+        regions: Dict[str, DockLayout],
+        sidebar_position: str,
+        panel_position: str,
+        sidebar_width: float,
+        secondary_width: float,
+        panel_width: float,
+        panel_height: float,
+        center_extent: float = 800.0,
+    ) -> "WorkbenchLayout":
+        if sidebar_position not in ("left", "right"):
+            raise LayoutError("sidebar position is invalid")
+        if panel_position not in ("bottom", "top", "left", "right"):
+            raise LayoutError("panel position is invalid")
+        dimensions = (sidebar_width, secondary_width, panel_width, panel_height, center_extent)
+        if any(
+            isinstance(size, bool) or not isinstance(size, (int, float))
+            or not math.isfinite(size) or size <= 0
+            for size in dimensions
+        ):
+            raise LayoutError("workbench layout dimensions must be finite and positive")
+        left_region = "sidebar" if sidebar_position == "left" else "secondary"
+        right_region = "secondary" if sidebar_position == "left" else "sidebar"
+        panel_first = panel_position in ("left", "top")
+        center_orientation = "horizontal" if panel_position in ("left", "right") else "vertical"
+        panel_extent = panel_width if center_orientation == "horizontal" else panel_height
+        center_children: List[WorkbenchTreeNode] = [
+            WorkbenchRegionNode("region-panel", "panel"),
+            WorkbenchRegionNode("region-editor", "editor"),
+        ]
+        if not panel_first:
+            center_children.reverse()
+        center_sizes = [panel_extent, center_extent]
+        if not panel_first:
+            center_sizes.reverse()
+        center_total = sum(center_sizes)
+        center_split = WorkbenchSplitNode(
+            "split-center",
+            center_orientation,
+            center_children,
+            [size / center_total for size in center_sizes],
+        )
+        outer_sizes = [
+            sidebar_width if left_region == "sidebar" else secondary_width,
+            center_extent + panel_extent,
+            secondary_width if right_region == "secondary" else sidebar_width,
+        ]
+        outer_total = sum(outer_sizes)
+        root = WorkbenchSplitNode(
+            "split-workbench",
+            "horizontal",
+            [
+                WorkbenchRegionNode("region-{}".format(left_region), left_region),
+                center_split,
+                WorkbenchRegionNode("region-{}".format(right_region), right_region),
+            ],
+            [size / outer_total for size in outer_sizes],
+        )
+        return cls(regions, root)
+
+    @property
+    def outer_region_order(self) -> List[str]:
+        return [
+            child.region if isinstance(child, WorkbenchRegionNode) else "center"
+            for child in self.root.children
+        ]
+
+    @property
+    def center_region_order(self) -> List[str]:
+        center = next(
+            child for child in self.root.children
+            if isinstance(child, WorkbenchSplitNode)
+        )
+        return [child.region for child in center.children if isinstance(child, WorkbenchRegionNode)]
+
+    def matches_preferences(self, sidebar_position: str, panel_position: str) -> bool:
+        left_region = "sidebar" if sidebar_position == "left" else "secondary"
+        right_region = "secondary" if sidebar_position == "left" else "sidebar"
+        center_order = ["panel", "editor"] if panel_position in ("left", "top") else ["editor", "panel"]
+        return (
+            self.outer_region_order == [left_region, "center", right_region]
+            and self.center_region_order == center_order
+            and self.root.orientation == "horizontal"
+            and isinstance(self.root.children[1], WorkbenchSplitNode)
+            and self.root.children[1].orientation == (
+                "horizontal" if panel_position in ("left", "right") else "vertical"
+            )
+        )
+
+    def validate(self) -> None:
+        if not isinstance(self.regions, dict) or set(self.regions) != self.REGIONS:
+            raise LayoutError("workbench layout must contain all four dock regions")
+        item_ids = set()
+        for layout in self.regions.values():
+            if not isinstance(layout, DockLayout):
+                raise LayoutError("workbench regions must contain dock layouts")
+            layout.validate()
+            if item_ids.intersection(layout.items):
+                raise LayoutError("dock item ids must be unique across workbench regions")
+            item_ids.update(layout.items)
+
+        node_ids = set()
+        region_ids = []
+
+        def visit(node: WorkbenchTreeNode) -> None:
+            if not isinstance(node, (WorkbenchRegionNode, WorkbenchSplitNode)):
+                raise LayoutError("workbench tree node type is invalid")
+            if not isinstance(node.id, str) or not node.id.strip() or node.id in node_ids:
+                raise LayoutError("workbench tree node ids must be unique non-empty strings")
+            node_ids.add(node.id)
+            if isinstance(node, WorkbenchRegionNode):
+                if not isinstance(node.region, str) or node.region not in self.REGIONS:
+                    raise LayoutError("workbench tree references an unknown region")
+                region_ids.append(node.region)
+                return
+            if not isinstance(node, WorkbenchSplitNode):
+                raise LayoutError("workbench tree node type is invalid")
+            if node.orientation not in ("horizontal", "vertical"):
+                raise LayoutError("workbench split orientation is invalid")
+            if not isinstance(node.children, list) or len(node.children) < 2:
+                raise LayoutError("workbench splits must have at least two children")
+            if not isinstance(node.sizes, list) or len(node.sizes) != len(node.children):
+                raise LayoutError("workbench split sizes must match the child count")
+            if any(
+                not isinstance(size, (int, float)) or isinstance(size, bool)
+                or not math.isfinite(size) or size <= 0
+                for size in node.sizes
+            ) or not math.isclose(sum(node.sizes), 1.0, rel_tol=1e-7, abs_tol=1e-7):
+                raise LayoutError("workbench split sizes must be positive proportions")
+            for child in node.children:
+                visit(child)
+
+        visit(self.root)
+        if set(region_ids) != self.REGIONS or len(region_ids) != len(self.REGIONS):
+            raise LayoutError("workbench tree must contain every region exactly once")
+
+    def to_dict(self) -> Dict[str, Any]:
+        self.validate()
+        return {"version": 1, "root": self._node_to_dict(self.root)}
+
+    @classmethod
+    def from_dict(cls, regions: Dict[str, DockLayout], data: Any) -> "WorkbenchLayout":
+        if (
+            not isinstance(data, dict)
+            or set(data) != {"version", "root"}
+            or type(data.get("version")) is not int
+            or data.get("version") != 1
+        ):
+            raise LayoutFormatError("workbench tree schema is invalid")
+        return cls(regions, cls._node_from_dict(data["root"]))
+
+    @classmethod
+    def _node_from_dict(cls, data: Any) -> WorkbenchTreeNode:
+        if not isinstance(data, dict):
+            raise LayoutFormatError("workbench tree node must be an object")
+        kind = data.get("type")
+        if kind == "region" and set(data) == {"type", "id", "region"}:
+            return WorkbenchRegionNode(id=data["id"], region=data["region"])
+        if kind == "split" and set(data) == {"type", "id", "orientation", "children", "sizes"}:
+            if not isinstance(data["children"], list) or not isinstance(data["sizes"], list):
+                raise LayoutFormatError("workbench split children and sizes must be lists")
+            return WorkbenchSplitNode(
+                id=data["id"],
+                orientation=data["orientation"],
+                children=[cls._node_from_dict(child) for child in data["children"]],
+                sizes=list(data["sizes"]),
+            )
+        raise LayoutFormatError("workbench tree node is malformed")
+
+    @classmethod
+    def _node_to_dict(cls, node: WorkbenchTreeNode) -> Dict[str, Any]:
+        if isinstance(node, WorkbenchRegionNode):
+            return {"type": "region", "id": node.id, "region": node.region}
+        return {
+            "type": "split",
+            "id": node.id,
+            "orientation": node.orientation,
+            "sizes": list(node.sizes),
+            "children": [cls._node_to_dict(child) for child in node.children],
+        }

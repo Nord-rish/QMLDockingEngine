@@ -1,3 +1,5 @@
+import argparse
+import os
 import sys
 from importlib.resources import as_file, files
 
@@ -6,22 +8,27 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
 from .workbench import WorkbenchModel
+from .persistence import restore_layout, save_layout as save_workbench_layout
 
 
 def main() -> int:
-    app = QGuiApplication(sys.argv)
+    parser = argparse.ArgumentParser(add_help=True)
+    parser.add_argument(
+        "--workspace",
+        default=os.environ.get("QMLDOCKINGENGINE_WORKSPACE"),
+        help="workspace path used to isolate the saved docking layout",
+    )
+    args, qt_args = parser.parse_known_args(sys.argv[1:])
+    app = QGuiApplication([sys.argv[0]] + qt_args)
     app.setOrganizationName("QMLDockingEngine")
     app.setApplicationName("QMLDockingEngine")
     engine = QQmlApplicationEngine()
     workbench = WorkbenchModel()
     settings = QSettings()
-    saved_layout = settings.value("workbench/layout", "", type=str)
-    if saved_layout:
-        workbench.restoreLayout(saved_layout)
+    restore_layout(settings, workbench, args.workspace)
 
     def save_layout() -> None:
-        settings.setValue("workbench/layout", workbench.serializeLayout())
-        settings.sync()
+        save_workbench_layout(settings, workbench.serializeLayout(), args.workspace)
 
     app.aboutToQuit.connect(save_layout)
     engine.rootContext().setContextProperty("workbench", workbench)

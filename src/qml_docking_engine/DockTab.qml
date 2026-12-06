@@ -10,10 +10,14 @@ Item {
     property string groupId: ""
     required property string itemId
     required property string title
+    property string icon: ""
+    property string content: ""
+    property string closeBehavior: "close"
     required property bool selected
     required property bool closable
     property bool pinned: false
     property bool preview: false
+    property bool groupLocked: false
     required property int index
     required property int tabCount
     required property QtObject dragState
@@ -105,7 +109,12 @@ Item {
                     targetEditorGroup.dockDropWidth,
                     targetEditorGroup.height
                 )
-                dragState.finishDrop(accepted, "Drop rejected: the target group is too small or cannot be split here")
+                dragState.finishDrop(
+                    accepted,
+                    targetEditorGroup.dockGroupLocked
+                        ? "Drop rejected: target group is locked"
+                        : "Drop rejected: the target group is too small or cannot be split here"
+                )
                 return
             }
 
@@ -140,7 +149,12 @@ Item {
                     targetEditorGroup.dockDropWidth,
                     targetEditorGroup.height
                 )
-                dragState.finishDrop(accepted, "Drop rejected: the target group is too small")
+                dragState.finishDrop(
+                    accepted,
+                    targetEditorGroup.dockGroupLocked
+                        ? "Drop rejected: target group is locked"
+                        : "Drop rejected: the target group is too small"
+                )
                 return
             }
 
@@ -170,6 +184,109 @@ Item {
         }
     }
 
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: tabMenu.popup()
+    }
+
+    Menu {
+        id: tabMenu
+
+        MenuItem {
+            objectName: "close-other-tabs-" + root.region + "-" + root.itemId
+            text: "Close Others"
+            Accessible.name: text
+            enabled: root.tabCount > 1
+            onTriggered: workbench.closeOtherRegionGroupItems(root.region, root.groupId, root.itemId)
+        }
+
+        MenuItem {
+            objectName: "close-tab-group-" + root.region + "-" + root.groupId
+            text: "Close Group"
+            Accessible.name: text
+            onTriggered: workbench.closeRegionGroup(root.region, root.groupId, root.itemId)
+        }
+
+        MenuItem {
+            objectName: "move-group-to-sidebar-" + root.region + "-" + root.groupId
+            text: "Move Group to Primary Sidebar"
+            Accessible.name: text
+            visible: root.region !== "sidebar"
+            onTriggered: workbench.moveRegionGroupToRegion(root.region, root.groupId, "sidebar")
+        }
+
+        MenuItem {
+            objectName: "move-group-to-secondary-" + root.region + "-" + root.groupId
+            text: "Move Group to Secondary Sidebar"
+            Accessible.name: text
+            visible: root.region !== "secondary"
+            onTriggered: workbench.moveRegionGroupToRegion(root.region, root.groupId, "secondary")
+        }
+
+        MenuItem {
+            objectName: "move-group-to-editor-" + root.region + "-" + root.groupId
+            text: "Move Group to Editor"
+            Accessible.name: text
+            visible: root.region !== "editor"
+            onTriggered: workbench.moveRegionGroupToRegion(root.region, root.groupId, "editor")
+        }
+
+        MenuItem {
+            objectName: "move-group-to-panel-" + root.region + "-" + root.groupId
+            text: "Move Group to Panel"
+            Accessible.name: text
+            visible: root.region !== "panel"
+            onTriggered: workbench.moveRegionGroupToRegion(root.region, root.groupId, "panel")
+        }
+
+        MenuItem {
+            objectName: "hide-view-" + root.region + "-" + root.itemId
+            text: "Hide View"
+            Accessible.name: text
+            onTriggered: workbench.setItemVisible(root.region, root.itemId, false)
+        }
+
+        MenuItem {
+            objectName: "reset-group-location-" + root.region + "-" + root.groupId
+            text: "Reset Location"
+            Accessible.name: text
+            onTriggered: workbench.resetRegionGroupLocation(root.region, root.groupId)
+        }
+
+        MenuItem {
+            objectName: "toggle-maximize-group-" + root.region + "-" + root.groupId
+            visible: root.region === "editor"
+            checkable: true
+            checked: workbench && workbench.maximizedEditorGroupId === root.groupId
+            Accessible.checkable: true
+            Accessible.checked: workbench && workbench.maximizedEditorGroupId === root.groupId
+            text: workbench && workbench.maximizedEditorGroupId === root.groupId
+                  ? "Restore Group" : "Maximize Group"
+            Accessible.name: text
+            onTriggered: workbench.toggleEditorGroupMaximized(root.groupId)
+        }
+
+        MenuItem {
+            objectName: "equalize-group-sizes-" + root.region + "-" + root.groupId
+            text: "Equalize Group Sizes"
+            Accessible.name: text
+            onTriggered: workbench.equalizeRegionGroup(root.region, root.groupId)
+        }
+
+        MenuItem {
+            objectName: "toggle-lock-group-" + root.region + "-" + root.groupId
+            checkable: true
+            checked: root.groupLocked
+            Accessible.checkable: true
+            Accessible.checked: root.groupLocked
+            text: root.groupLocked ? "Unlock Group" : "Lock Group"
+            Accessible.name: text
+            onTriggered: workbench.setRegionGroupLocked(
+                root.region, root.groupId, !root.groupLocked
+            )
+        }
+    }
+
     RowLayout {
         id: tabLayout
         anchors.fill: parent
@@ -178,25 +295,75 @@ Item {
         Button {
             id: tabButton
             Layout.fillWidth: true
-            text: root.title
+            text: root.icon ? root.icon + " " + root.title : root.title
             checkable: true
             checked: root.selected
             font.italic: root.preview
+            Accessible.role: Accessible.PageTab
+            Accessible.checkable: true
+            Accessible.checked: root.selected
             Accessible.name: root.title
-            Accessible.description: root.region + " tab"
+            Accessible.description: root.region + (root.preview ? " preview tab" : " tab") +
+                                    (root.groupLocked ? ", locked group" : "") +
+                                    (root.selected ? ", selected" : ", not selected")
             Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Menu ||
+                        (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                    tabMenu.popup()
+                    event.accepted = true
+                    return
+                }
                 const vertical = root.region === "sidebar"
                 const previousKey = vertical ? Qt.Key_Up : Qt.Key_Left
                 const nextKey = vertical ? Qt.Key_Down : Qt.Key_Right
                 if (event.key === Qt.Key_W && (event.modifiers & Qt.ControlModifier)) {
-                    workbench.closeRegionGroupItem(root.region, root.groupId, root.itemId)
+                    const dragState = root.dragState
+                    const region = root.region
+                    const groupId = root.groupId
+                    const itemId = root.itemId
+                    const closed = workbench.closeRegionGroupItem(region, groupId, itemId)
                     event.accepted = true
+                    if (closed)
+                        Qt.callLater(function() {
+                            const hasGroupTab = dragState.tabTargets.some(function(tab) {
+                                return tab && tab.region === region && tab.groupId === groupId &&
+                                       tab.selected && tab.focusItem && tab.focusItem.visible
+                            })
+                            if (hasGroupTab) {
+                                dragState.focusTab(region, groupId, "")
+                                return
+                            }
+                            const hasRegionTab = dragState.tabTargets.some(function(tab) {
+                                return tab && tab.region === region && tab.selected &&
+                                       tab.focusItem && tab.focusItem.visible
+                            })
+                            if (hasRegionTab) {
+                                dragState.focusTab(region, "", "")
+                                return
+                            }
+                            for (let i = 0; i < dragState.regionGroupTargets.length; ++i) {
+                                const group = dragState.regionGroupTargets[i]
+                                if (group && group.dockRegion === region && group.visible &&
+                                        dragState.focusGroupContent(region, group.dockGroupId))
+                                    break
+                            }
+                        })
                     return
                 }
                 if (event.key === previousKey || event.key === nextKey) {
                     const direction = event.key === previousKey ? -1 : 1
                     if ((event.modifiers & Qt.AltModifier) && !(event.modifiers & Qt.ControlModifier)) {
-                        workbench.moveRegionGroupItem(root.region, root.groupId, root.itemId, root.index + direction)
+                        const dragState = root.dragState
+                        const region = root.region
+                        const groupId = root.groupId
+                        const itemId = root.itemId
+                        const moved = workbench.moveRegionGroupItem(
+                            region, groupId, itemId, root.index + direction
+                        )
+                        if (moved)
+                            Qt.callLater(function() {
+                                dragState.focusTab(region, groupId, itemId)
+                            })
                     } else {
                         const nextIndex = root.index + direction
                         for (let i = 0; i < root.dragState.tabTargets.length; ++i) {
@@ -217,6 +384,8 @@ Item {
         ToolButton {
             objectName: "pin-tab-" + root.region + "-" + root.itemId
             visible: root.region === "editor"
+            checkable: true
+            checked: root.pinned
             text: root.pinned ? "●" : "○"
             Accessible.name: root.pinned ? "Unpin " + root.title : "Pin " + root.title
             ToolTip.visible: hovered
@@ -235,6 +404,7 @@ Item {
         }
 
         ToolButton {
+            objectName: "move-tab-left-" + root.region + "-" + root.itemId
             text: "‹"
             enabled: root.index > 0
             Accessible.name: "Move " + root.title + " left"
@@ -244,6 +414,7 @@ Item {
         }
 
         ToolButton {
+            objectName: "move-tab-right-" + root.region + "-" + root.itemId
             text: "›"
             enabled: root.index < root.tabCount - 1
             Accessible.name: "Move " + root.title + " right"
@@ -253,11 +424,15 @@ Item {
         }
 
         ToolButton {
+            objectName: "close-tab-" + root.region + "-" + root.itemId
             text: "×"
             enabled: root.closable
-            Accessible.name: "Close " + root.title
+            visible: root.closeBehavior !== "none"
+            Accessible.name: (root.closeBehavior === "hide" ? "Hide " : "Close ") + root.title
             ToolTip.visible: hovered
-            ToolTip.text: enabled ? "Close tab" : "Keep at least one tab open"
+            ToolTip.text: root.closeBehavior === "hide"
+                          ? "Hide view"
+                          : enabled ? "Close tab" : "Keep at least one tab open"
             onClicked: workbench.closeRegionGroupItem(root.region, root.groupId, root.itemId)
         }
     }
