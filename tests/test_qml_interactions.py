@@ -51,11 +51,12 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self._close_workbench()
         self._settings_directory.cleanup()
 
-    def _open_workbench(self, workbench=None):
+    def _open_workbench(self, workbench=None, reduced_motion=False):
         self.workbench = workbench or WorkbenchModel()
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("workbench", self.workbench)
         self.engine.rootContext().setContextProperty("presets", self.presets)
+        self.engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
         self.engine.load(QUrl.fromLocalFile(str(QML_PATH)))
         roots = self.engine.rootObjects()
         self.assertTrue(roots, "Main.qml should load successfully")
@@ -1400,9 +1401,10 @@ class QmlDockingInteractionTests(unittest.TestCase):
         panel_height = self.workbench.panelHeight
 
         toggle = self._item("centered-editor-layout-button")
+        self.assertEqual(group.property("centeredMotionDuration"), 180)
         position = toggle.mapToScene(QPointF(toggle.width() / 2, toggle.height() / 2))
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(60)
+        QTest.qWait(240)
 
         self.assertTrue(self.workbench.centeredEditorLayout)
         self.assertEqual(group.width(), group_width)
@@ -1415,10 +1417,24 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
         position = toggle.mapToScene(QPointF(toggle.width() / 2, toggle.height() / 2))
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(60)
+        QTest.qWait(240)
         self.assertFalse(self.workbench.centeredEditorLayout)
         self.assertEqual(content.width(), group.width())
         self.assertEqual(self.workbench.serializeLayout(), before)
+
+    def test_system_reduced_motion_disables_centered_layout_animation(self):
+        self._close_workbench()
+        self._open_workbench(reduced_motion=True)
+        self.window.resize(2200, self.window.height())
+        QTest.qWait(50)
+
+        group = self._item("editor-group-main")
+        content = self._item("dock-content-editor-main")
+        self.assertEqual(group.property("centeredMotionDuration"), 0)
+        self.workbench.setCenteredEditorLayout(True)
+        QTest.qWait(20)
+        content = self._item("dock-content-editor-main")
+        self.assertEqual(content.width(), self.window.property("centeredEditorMaxWidth"))
 
     def test_focus_mode_hides_chrome_and_restores_exact_layout(self):
         self.workbench.setRegionVisible("secondary", True)

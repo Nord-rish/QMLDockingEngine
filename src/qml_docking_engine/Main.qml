@@ -9,6 +9,7 @@ ApplicationWindow {
     height: 760
     Accessible.name: "QMLDockingEngine workbench"
     property bool focusMode: workbench && workbench.focusMode
+    property bool systemReducedMotion: reducedMotionPreference
     onFocusModeChanged: {
         if (focusMode && workbench)
             Qt.callLater(function() {
@@ -1268,6 +1269,7 @@ ApplicationWindow {
             property bool dockGroupLocked: nodeData ? nodeData.locked : false
             property bool centeredContent: region === "editor" && workbench &&
                                            workbench.centeredEditorLayout
+            property int centeredMotionDuration: window.systemReducedMotion ? 0 : 180
             property Item contentFocusItem: groupContentArea
             property bool bottomPanelAlignment: region === "panel" && workbench &&
                                                 workbench.panelPosition === "bottom" && !workbench.panelMaximized
@@ -1316,6 +1318,23 @@ ApplicationWindow {
                 width: editorGroup.contentWidth
                 height: editorGroup.height
                 spacing: 0
+                states: State {
+                    name: "centered"
+                    when: editorGroup.centeredContent
+                    PropertyChanges {
+                        target: groupLayout
+                        x: editorGroup.contentX
+                        width: editorGroup.contentWidth
+                    }
+                }
+                transitions: Transition {
+                    reversible: true
+                    NumberAnimation {
+                        properties: "x,width"
+                        duration: editorGroup.centeredMotionDuration
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 Loader {
                     id: groupTabStrip
                     Layout.fillWidth: true

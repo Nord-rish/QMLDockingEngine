@@ -154,7 +154,7 @@ parity.
 | P1 | Tab keyboard behavior | Support keyboard selection, close, and reorder where feasible; avoid trapping focus in dock chrome. | Done | Arrow keys select tabs, Alt+Arrow reorders and restores focus, and Ctrl+W closes and focuses the selected remainder. Tab order includes pin/move/close controls and group content; Shift+Tab leaves content and returns through the chrome. Regression tests cover traversal and focus restoration. |
 | P1 | Accessible semantics | Name regions and controls; expose selected/expanded state and logical tab order to assistive technology. | In progress | Regions, groups, tab lists/tabs, actions, and rejection alerts now expose roles/names and selected/expanded state. Qt accessibility-interface tests cover names, roles, checked/selected state, and focus order; real screen-reader testing remains outstanding. |
 | P1 | High-DPI and scaling | Controls, hit targets, and splitters remain usable at supported display scale factors. | Done | A subprocess QML smoke test at 125%, 150%, and 200% checks loaded panes, tab/button hit sizes, and a working editor splitter. |
-| P2 | Reduced-motion preference | Avoid or reduce layout animation when the system requests reduced motion. | Not started | |
+| P2 | Reduced-motion preference | Avoid or reduce layout animation when the system requests reduced motion. | Done | Centered-editor x/width transitions use zero duration when reduced motion is enabled. Startup detects Windows, GNOME, and macOS preferences with `QMLDOCKINGENGINE_REDUCED_MOTION` and `--reduced-motion`/`--no-reduced-motion` overrides; tests cover detection and animation gating. |
 
 ### 8. Workbench modes and advanced behavior
 

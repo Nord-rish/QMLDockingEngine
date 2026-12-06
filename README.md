@@ -137,6 +137,8 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
 The tests use Qt’s offscreen platform for QML interaction coverage. Known
-follow-up parity work is tracked in [`DOCKING_PARITY.md`](DOCKING_PARITY.md),
-including workspace-specific layouts, floating windows, and broader
-accessibility testing.
+reduced-motion preference is detected at startup; override it with
+`QMLDOCKINGENGINE_REDUCED_MOTION=1`, `--reduced-motion`, or
+`--no-reduced-motion`. Follow-up parity work is tracked in
+[`DOCKING_PARITY.md`](DOCKING_PARITY.md), including floating windows and manual
+screen-reader validation.

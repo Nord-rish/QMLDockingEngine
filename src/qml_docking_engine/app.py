@@ -10,6 +10,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from .workbench import WorkbenchModel
 from .persistence import restore_layout, save_layout as save_workbench_layout
 from .presets import LayoutPresetStore
+from .motion import system_prefers_reduced_motion
 
 
 def main() -> int:
@@ -19,6 +20,10 @@ def main() -> int:
         default=os.environ.get("QMLDOCKINGENGINE_WORKSPACE"),
         help="workspace path used to isolate the saved docking layout",
     )
+    motion_group = parser.add_mutually_exclusive_group()
+    motion_group.add_argument("--reduced-motion", dest="reduced_motion", action="store_true")
+    motion_group.add_argument("--no-reduced-motion", dest="reduced_motion", action="store_false")
+    parser.set_defaults(reduced_motion=None)
     args, qt_args = parser.parse_known_args(sys.argv[1:])
     app = QGuiApplication([sys.argv[0]] + qt_args)
     app.setOrganizationName("QMLDockingEngine")
@@ -28,6 +33,10 @@ def main() -> int:
     settings = QSettings()
     restore_layout(settings, workbench, args.workspace)
     presets = LayoutPresetStore(settings, args.workspace)
+    reduced_motion = (
+        system_prefers_reduced_motion()
+        if args.reduced_motion is None else args.reduced_motion
+    )
 
     def save_layout() -> None:
         save_workbench_layout(settings, workbench.serializeLayout(), args.workspace)
@@ -35,6 +44,7 @@ def main() -> int:
     app.aboutToQuit.connect(save_layout)
     engine.rootContext().setContextProperty("workbench", workbench)
     engine.rootContext().setContextProperty("presets", presets)
+    engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
 
     # Keep the extracted resource alive for as long as Qt may need the file.
     with as_file(files("qml_docking_engine").joinpath("Main.qml")) as qml_file:
