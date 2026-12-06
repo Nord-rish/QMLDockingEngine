@@ -164,6 +164,54 @@ class QmlDockingInteractionTests(unittest.TestCase):
                     [source_id],
                 )
 
+    def test_panel_tab_selection_close_others_and_active_fallback(self):
+        editor_state = self.workbench._layouts["editor"].to_dict()
+        sidebar_state = self.workbench._layouts["sidebar"].to_dict()
+        output_tab = self._item("dock-tab-panel-output")
+        output_button = output_tab.property("focusItem")
+        point = output_button.mapToScene(
+            QPointF(output_button.width() / 2, output_button.height() / 2)
+        )
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+        QTest.qWait(30)
+        self.assertEqual(self.workbench.activePanelTitle, "Output")
+        output_button = self._item("dock-tab-panel-output").property("focusItem")
+        self.assertTrue(QAccessible.queryAccessibleInterface(output_button).state().checked)
+
+        output_tab = self._item("dock-tab-panel-output")
+        point = output_tab.mapToScene(QPointF(output_tab.width() / 2, output_tab.height() / 2))
+        QTest.mouseClick(self.window, Qt.RightButton, Qt.NoModifier, point.toPoint())
+        QTest.qWait(40)
+        close_others = self._item("close-other-tabs-panel-output")
+        point = close_others.mapToScene(
+            QPointF(close_others.width() / 2, close_others.height() / 2)
+        )
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+        QTest.qWait(40)
+
+        self.assertEqual([row["itemId"] for row in self.workbench.tabRows("panel")], ["output"])
+        self.assertEqual(self.workbench.activePanelTitle, "Output")
+        self.assertEqual(self.workbench._layouts["editor"].to_dict(), editor_state)
+        self.assertEqual(self.workbench._layouts["sidebar"].to_dict(), sidebar_state)
+
+        self.assertTrue(
+            self.workbench.addRegionGroupItem("panel", "main", "panel-diagnostic", "Diagnostics")
+        )
+        QTest.qWait(30)
+        diagnostic_close = self._item("close-tab-panel-panel-diagnostic")
+        point = diagnostic_close.mapToScene(
+            QPointF(diagnostic_close.width() / 2, diagnostic_close.height() / 2)
+        )
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+        QTest.qWait(40)
+        self.assertEqual(self.workbench.activePanelTitle, "Output")
+        self.assertEqual([row["itemId"] for row in self.workbench.tabRows("panel")], ["output"])
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        self.assertEqual(restored.tabRows("panel"), self.workbench.tabRows("panel"))
+        self.assertEqual(restored.activePanelTitle, "Output")
+
     def test_sidebar_views_can_be_grouped_and_switched_by_tab(self):
         self.workbench.splitRegionGroup("sidebar", "main", "search", "main", "vertical", False)
         QTest.qWait(60)

@@ -20,7 +20,7 @@ the original history; the content modules, QML providers, and their tests are
 removed.
 
 Latest verification on Windows: `python -m unittest discover -s tests -q` passes
-161 tests. `python -m compileall -q src tests` also passes. The QML tests use the
+163 tests. `python -m compileall -q src tests` also passes. The QML tests use the
 offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 
 ## Docking coverage
@@ -31,19 +31,20 @@ offscreen Qt platform and may print harmless `propagateSizeHints` notices.
   floating groups, and rejection/cancel behavior.
 - Panel placement, alignment, maximize/restore, splitter sizing, and generic
   panel-tab selection/reorder/group lifecycle.
+- Panel tabs keep active selection through Close Others, close fallback,
+  panel-to-editor group moves, and serialization; QML tests cover the actual tab
+  click and context-menu path.
 - Workspace-scoped save/restore, schema migrations, named layout presets, and
   corrupt-state recovery.
 - Automated accessibility-interface, keyboard-focus, and scaling checks.
 
-## Next candidate — awaiting confirmation
+## Remaining work
 
 The only tracked incomplete acceptance item is real screen-reader validation;
 automated Qt accessibility tests do not replace that manual check.
 
-Continue with a docking-only **Panel Tab Lifecycle** audit: verify active-tab
-preservation through close/reorder, panel hide/restore, maximize/restore, and
-group moves, adding regression coverage only where gaps remain. Do not start
-until the user confirms this scope.
+The panel-tab audit is complete. No new docking slice is pre-authorized; confirm
+the scope before starting additional work.
 
 Real screen-reader testing remains outstanding and must not be marked complete
 until it can be performed with a screen reader.

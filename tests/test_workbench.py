@@ -686,6 +686,43 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(restored._layouts["sidebar"].to_dict(), sidebar.to_dict())
         self.assertEqual(restored._layouts["panel"].to_dict(), panel.to_dict())
 
+    def test_panel_group_move_to_editor_preserves_tabs_active_item_and_panel_root(self):
+        split_id = self.workbench.splitRegionGroup(
+            "panel", "main", "output", "main", "horizontal", False
+        )
+        panel = self.workbench._layouts["panel"]
+        output_group = panel._find_item_group("output")
+        self.assertEqual(panel.root.id, split_id)
+        self.assertTrue(
+            self.workbench.addRegionGroupItem(
+                "panel", output_group.id, "panel-log", "Panel Log"
+            )
+        )
+        self.assertTrue(
+            self.workbench.selectRegionGroupItem("panel", output_group.id, "output")
+        )
+
+        self.assertTrue(
+            self.workbench.moveRegionGroupToRegion("panel", output_group.id, "editor")
+        )
+        editor = self.workbench._layouts["editor"]
+        panel = self.workbench._layouts["panel"]
+        moved_group = editor._find_item_group("output")
+        self.assertEqual(moved_group.items, ["output", "panel-log"])
+        self.assertEqual(moved_group.active_item, "output")
+        self.assertIsInstance(panel.root, GroupNode)
+        self.assertEqual(panel.root.id, "main")
+        self.assertEqual(panel.root.items, ["terminal", "problems"])
+        self.assertNotIn("output", panel.items)
+        self.assertNotIn("panel-log", panel.items)
+
+        restored = WorkbenchModel()
+        self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
+        restored_group = restored._layouts["editor"]._find_item_group("output")
+        self.assertEqual(restored_group.items, ["output", "panel-log"])
+        self.assertEqual(restored_group.active_item, "output")
+        self.assertEqual(restored._layouts["panel"].to_dict(), panel.to_dict())
+
     def test_edge_drop_from_view_region_can_create_editor_group(self):
         self.assertTrue(self.workbench.dockItemToEditorGroup("sidebar", "search", "main", "horizontal", False))
         editor = self.workbench._layouts["editor"]
