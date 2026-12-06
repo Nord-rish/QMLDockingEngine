@@ -78,7 +78,7 @@ parity.
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Primary side bar | Show/hide a view region beside the editor; switch between its views without losing their state. | In progress | The Explorer now browses the selected workspace with expandable folders, refresh, and file-to-editor tabs. Search and Source Control remain placeholders; file-content providers and broader view lifecycle are still in progress. |
+| P0 | Primary side bar | Show/hide a view region beside the editor; switch between its views without losing their state. | In progress | Initial model-backed view tabs, show/hide control, and content-derived minimum width; view content and lifecycle are placeholders. |
 | P0 | Editor area | Provide the central region for one or more editor groups. | In progress | Nested editor groups are exposed through split targets and keyboard commands; editor content providers remain placeholders. |
 | P0 | Bottom panel | Provide a panel region for terminal/output-like views, with tabs or grouped views. | In progress | Initial model-backed panel tabs, resizable region, and content-derived minimum dimensions; content is placeholder. |
 | P1 | Secondary side bar | Show a second side region opposite the primary side bar and host views independently. | Done | The opposite side pane has independent visibility/size, catalog views, recursive split groups, hide/restore, cross-region group moves, and schema-backed persistence. Model/QML tests cover the full lifecycle. |

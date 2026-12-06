@@ -27,7 +27,6 @@ from PySide6.QtTest import QSignalSpy, QTest
 from qml_docking_engine.model import GroupNode, SplitNode
 from qml_docking_engine.presets import LayoutPresetStore
 from qml_docking_engine.workbench import WorkbenchModel
-from qml_docking_engine.workspace_explorer import WorkspaceExplorerModel
 
 
 QML_PATH = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
@@ -52,14 +51,10 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self._close_workbench()
         self._settings_directory.cleanup()
 
-    def _open_workbench(self, workbench=None, reduced_motion=False, workspace_explorer=None):
+    def _open_workbench(self, workbench=None, reduced_motion=False):
         self.workbench = workbench or WorkbenchModel()
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("workbench", self.workbench)
-        self.engine.rootContext().setContextProperty(
-            "workspaceExplorer",
-            WorkspaceExplorerModel() if workspace_explorer is None else workspace_explorer,
-        )
         self.engine.rootContext().setContextProperty("presets", self.presets)
         self.engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
         self.engine.load(QUrl.fromLocalFile(str(QML_PATH)))
@@ -578,46 +573,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(restored.activityBarVisible)
         self.assertEqual(restored.activityBarPosition, "right")
         self.assertTrue(restored.sidebarActivityRows()[0]["active"])
-
-    def test_workspace_explorer_expands_refreshes_and_opens_files(self):
-        workspace_directory = tempfile.TemporaryDirectory()
-        self.addCleanup(workspace_directory.cleanup)
-        root = Path(workspace_directory.name)
-        source_directory = root / "src"
-        source_directory.mkdir()
-        source_file = source_directory / "main.py"
-        source_file.write_text("print('workspace file')\n", encoding="utf-8")
-        (root / "README.md").write_text("Workspace notes\n", encoding="utf-8")
-
-        workbench = self.workbench
-        explorer = WorkspaceExplorerModel(str(root))
-        self._close_workbench()
-        self._open_workbench(workbench, workspace_explorer=explorer)
-
-        self.assertEqual(self._item("explorer-root-path").property("text"), str(root.resolve()))
-        self.assertIsNotNone(self._item("explorer-entry-src"))
-        self.assertIsNotNone(self._item("explorer-entry-README-md"))
-        self.assertNotIn("explorer-entry-main-py", {item.objectName() for item in self._visual_items()})
-
-        def click_item(object_name):
-            item = self._item(object_name)
-            point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
-            QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
-            QTest.qWait(40)
-
-        click_item("explorer-entry-src")
-        self.assertIsNotNone(self._item("explorer-entry-src-main-py"))
-        click_item("explorer-entry-src-main-py")
-        file_item_id = next(
-            item_id for item_id, item in workbench._layouts["editor"].items.items()
-            if item.metadata.get("path") == str(source_file.resolve())
-        )
-        self.assertEqual(workbench.activeEditorTitle, "main.py")
-        self.assertIn(file_item_id, workbench._layouts["editor"].items)
-
-        (source_directory / "new.py").write_text("pass\n", encoding="utf-8")
-        click_item("explorer-refresh-button")
-        self.assertIsNotNone(self._item("explorer-entry-src-new-py"))
 
     def test_keyboard_focus_navigation_and_tab_reorder(self):
         workbench = self.workbench

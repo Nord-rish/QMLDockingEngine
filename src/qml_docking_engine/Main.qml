@@ -1282,97 +1282,6 @@ ApplicationWindow {
     }
 
     Component {
-        id: explorerContentComponent
-        ColumnLayout {
-            objectName: "workspace-explorer-content"
-            anchors.fill: parent
-            anchors.margins: 8
-            spacing: 6
-
-            RowLayout {
-                Layout.fillWidth: true
-                Label {
-                    Layout.fillWidth: true
-                    text: "EXPLORER"
-                    color: "#bbbbbb"
-                    font.bold: true
-                    font.pixelSize: 11
-                    elide: Text.ElideMiddle
-                    Accessible.name: "Workspace Explorer"
-                }
-                ToolButton {
-                    objectName: "explorer-refresh-button"
-                    text: "↻"
-                    Accessible.name: "Refresh workspace files"
-                    enabled: workspaceExplorer && workspaceExplorer.rootPath.length > 0
-                    onClicked: workspaceExplorer.refresh()
-                }
-            }
-
-            Label {
-                objectName: "explorer-root-path"
-                Layout.fillWidth: true
-                visible: workspaceExplorer && workspaceExplorer.rootPath.length > 0
-                text: workspaceExplorer ? workspaceExplorer.rootPath : ""
-                color: "#999999"
-                font.pixelSize: 10
-                elide: Text.ElideMiddle
-                Accessible.name: "Workspace root"
-                Accessible.description: text
-            }
-
-            Label {
-                objectName: "explorer-empty-state"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                visible: !workspaceExplorer || workspaceExplorer.rootPath.length === 0
-                text: workspaceExplorer && workspaceExplorer.errorMessage.length > 0
-                      ? workspaceExplorer.errorMessage
-                      : "Open a workspace with --workspace to browse files."
-                color: "#999999"
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                Accessible.name: text
-            }
-
-            ListView {
-                id: explorerEntries
-                objectName: "explorer-file-list"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                visible: workspaceExplorer && workspaceExplorer.rootPath.length > 0
-                model: workspaceExplorer
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                delegate: ItemDelegate {
-                    required property int index
-                    required property string entryName
-                    required property string relativePath
-                    required property bool isDirectory
-                    required property int depth
-                    required property bool expanded
-                    required property string fileUrl
-                    width: explorerEntries.width
-                    height: 28
-                    leftPadding: 8 + depth * 14
-                    text: (isDirectory ? (expanded ? "▾ " : "▸ ") : "  ") + entryName
-                    Accessible.name: (isDirectory ? "Folder " : "File ") + relativePath
-                    objectName: "explorer-entry-" + relativePath.replace(/[^A-Za-z0-9_-]/g, "-")
-                    onClicked: {
-                        if (isDirectory)
-                            workspaceExplorer.toggle(index)
-                        else
-                            workbench.openDroppedFile(
-                                "editor", workbench.editorGroupId, fileUrl
-                            )
-                    }
-                }
-            }
-        }
-    }
-
-    Component {
         id: editorGroupComponent
         Rectangle {
             id: editorGroup
@@ -1489,19 +1398,10 @@ ApplicationWindow {
                     border.width: activeFocus ? 2 : 0
                     border.color: "#007acc"
                     Accessible.name: editorGroup.region + " group content"
-                    Loader {
-                        objectName: "explorer-content-loader-" + editorGroup.dockGroupId
-                        anchors.fill: parent
-                        active: editorGroup.region === "sidebar" && editorGroup.nodeData &&
-                                editorGroup.nodeData.activeItemId === "explorer"
-                        sourceComponent: explorerContentComponent
-                    }
                     Column {
-                        visible: !(editorGroup.region === "sidebar" && editorGroup.nodeData &&
-                                   editorGroup.nodeData.activeItemId === "explorer") &&
-                                 (editorGroup.region !== "editor" || !editorGroup.nodeData ||
-                                  !editorGroup.nodeData.activeSupportsSplit ||
-                                  editorGroup.nodeData.activeSplitMode === "none")
+                        visible: editorGroup.region !== "editor" || !editorGroup.nodeData ||
+                                 !editorGroup.nodeData.activeSupportsSplit ||
+                                 editorGroup.nodeData.activeSplitMode === "none"
                         anchors.centerIn: parent
                         width: Math.min(parent.width - 48, 640)
                         spacing: window.compactMode ? 8 : 14

@@ -10,8 +10,6 @@ currently provides:
 
 - Primary and secondary sidebars, editor groups, a movable/aligned/maximizable
   panel, an activity bar, and a separate status bar.
-- A workspace-backed Explorer tree with expandable folders, refresh, and
-  file-to-editor tabs; file contents remain a placeholder in this docking engine.
 - Nested horizontal and vertical splits, resizable panes, per-item minimum
   sizes, and four-way edge docking in each dock region.
 - Tab selection, close, pin/preview behavior, pointer and keyboard reordering,
