@@ -3,8 +3,8 @@
 ## Current state
 
 The workbench is implemented with a UI-independent
-`DockLayout`, model-backed tabs, workspace-backed Explorer and Search views, recursive
-editor/sidebar/panel groups,
+`DockLayout`, model-backed tabs, workspace-backed Explorer and Search views,
+read-only Git Source Control, recursive editor/sidebar/panel groups,
 four-edge splitting, constrained splitters and docking, cross-region moves,
 panel position/alignment/maximize controls, a secondary sidebar, activity bar,
 status bar, keyboard focus/move/split commands, and QSettings persistence.
@@ -15,7 +15,7 @@ Groups expose a **+** control for creating dynamic tabs with unique identities.
 split tree; core schema is version 6 and the workbench persistence schema is version 13.
 
 Latest verification on Windows: `.\.venv\Scripts\python.exe -m unittest discover
--s tests -v` passes all 168 tests. `.\.venv\Scripts\python.exe -m compileall -q
+-s tests -v` passes all 171 tests. `.\.venv\Scripts\python.exe -m compileall -q
 src tests` also passes. The QML tests use the offscreen Qt platform and may
 print harmless `propagateSizeHints` notices.
 
@@ -260,7 +260,13 @@ matching, bounded file/result scans, binary and common generated-directory
 exclusion, and file/line results. Selecting a result opens its file and emits an
 editor-navigation request with the matching line number.
 
+Implemented read-only **Source Control** status using Git porcelain output.
+Modified, added, untracked, renamed, and deleted paths are listed; existing files
+open in the editor and refresh updates the list. No staging or commit operations
+are exposed.
+
 Accessible semantics are covered by Qt interface tests, but real screen-reader
-validation is still outstanding. The next suggested P0 slice is to give the
-**Source Control** sidebar view a basic workspace status provider. Do not start
-it or another feature until the user confirms the next scope.
+validation is still outstanding. The next suggested P0 slice is **Editor Area
+Content**: display opened local text files read-only and route Search's requested
+line to the view. Do not start it or another feature until the user confirms the
+next scope.

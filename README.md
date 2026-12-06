@@ -14,6 +14,8 @@ currently provides:
   file-to-editor tabs; file contents remain a placeholder in this docking engine.
 - Workspace text search with file/line results; selecting a result opens its file
   and emits an editor-navigation request for hosts that provide a real editor.
+- Read-only Git working-tree status in Source Control, with changed-file
+  navigation and refresh; staging and commit actions are not included.
 - Nested horizontal and vertical splits, resizable panes, per-item minimum
   sizes, and four-way edge docking in each dock region.
 - Tab selection, close, pin/preview behavior, pointer and keyboard reordering,
