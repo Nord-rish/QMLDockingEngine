@@ -389,11 +389,52 @@ Item {
             property var nodeData
             property var contentDropArea: contentLoader
             property var tabStripDropArea: dockTabStrip
+            property string activeItemId: nodeData ? nodeData.active_item || "" : ""
+            property bool overflowRequired: false
             objectName: nodeData ? "dock-group-" + nodeData.id : "dock-group"
             color: root.groupColor
             border.color: root.splitterColor
-            Component.onCompleted: root.registerGroup(dockGroup)
+            function updateTabOverflow() {
+                const buttonWidth = dockTabOverflowButton.visible
+                                    ? dockTabOverflowButton.width : 0
+                overflowRequired = dockTabsViewport.contentWidth >
+                                   dockTabsViewport.width + buttonWidth + 0.5
+            }
+            function scheduleTabOverflowUpdate() {
+                overflowUpdateTimer.restart()
+            }
+            function ensureActiveTabVisible() {
+                if (!dockGroup.nodeData)
+                    return
+                for (let i = 0; i < dockTabsRepeater.count; ++i) {
+                    const tab = dockTabsRepeater.itemAt(i)
+                    if (!tab || tab.dockItemId !== dockGroup.activeItemId)
+                        continue
+                    const position = tab.x
+                    if (position < dockTabsViewport.contentX)
+                        dockTabsViewport.contentX = position
+                    else if (position + tab.width >
+                             dockTabsViewport.contentX + dockTabsViewport.width)
+                        dockTabsViewport.contentX = position + tab.width - dockTabsViewport.width
+                    break
+                }
+            }
+            onActiveItemIdChanged: dockGroup.ensureActiveTabVisible()
+            onNodeDataChanged: {
+                dockGroup.ensureActiveTabVisible()
+                dockGroup.scheduleTabOverflowUpdate()
+            }
+            Component.onCompleted: {
+                root.registerGroup(dockGroup)
+                dockGroup.ensureActiveTabVisible()
+                dockGroup.scheduleTabOverflowUpdate()
+            }
             Component.onDestruction: root.unregisterGroup(dockGroup)
+            Timer {
+                id: overflowUpdateTimer
+                interval: 0
+                onTriggered: dockGroup.updateTabOverflow()
+            }
 
             ColumnLayout {
                 anchors.fill: parent
@@ -425,102 +466,317 @@ Item {
                     Layout.fillWidth: true
                     height: 36
                     color: root.tabStripColor
-                    RowLayout {
+                    Item {
                         anchors.fill: parent
-                        spacing: 0
-                        Repeater {
-                            model: dockGroup.nodeData ? dockGroup.nodeData.items : []
-                            delegate: Item {
-                                id: tabItem
-                                required property string modelData
-                                required property int index
-                                property string dockItemId: modelData
-                                property string dockGroupId: dockGroup.nodeData
-                                                              ? dockGroup.nodeData.id : ""
-                                property int dockIndex: index
-                                property int dockTabCount: dockGroup.nodeData
-                                                          ? dockGroup.nodeData.items.length : 0
-                                property var dockGroupItem: dockGroup
-                                objectName: "dock-tab-" + dockGroupId + "-" + dockItemId
-                                property var itemInfo: root.layoutData.items[modelData]
-                                property bool selected: dockGroup.nodeData.active_item === modelData
-                                implicitWidth: tabLabel.implicitWidth + 34
-                                Layout.fillHeight: true
-                                opacity: root.tabDragging && root.draggedItemId === dockItemId
-                                         ? 0.55 : 1
-                                Component.onCompleted: root.registerTab(tabItem)
-                                Component.onDestruction: root.unregisterTab(tabItem)
+                        Item {
+                            id: dockTabScrollBar
+                            objectName: "dock-tab-scrollbar-" +
+                                        (dockGroup.nodeData ? dockGroup.nodeData.id : "")
+                            x: dockTabsViewport.x
+                            y: 0
+                            width: dockTabsViewport.width
+                            height: 6
+                            z: 20
+                            visible: true
+                            enabled: dockGroup.overflowRequired
+                            opacity: dockGroup.overflowRequired ? 1 : 0
+                            Accessible.ignored: !dockGroup.overflowRequired
+                            property real size: dockTabsViewport.contentWidth > 0
+                                                ? Math.min(1, dockTabsViewport.width /
+                                                           dockTabsViewport.contentWidth) : 1
+                            property real position: {
+                                const scrollRange = dockTabsViewport.contentWidth - dockTabsViewport.width
+                                return scrollRange > 0 ? dockTabsViewport.contentX / scrollRange : 0
+                            }
+                            property real thumbWidth: Math.min(width, Math.max(24, width * size))
+                            Accessible.name: "Horizontal tab strip scrollbar"
 
-                                DragHandler {
-                                    id: tabDrag
-                                    target: null
-                                    acceptedButtons: Qt.LeftButton
-                                    cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                                    onCentroidChanged: if (active) {
-                                        root.dragSceneX = centroid.scenePosition.x
-                                        root.dragSceneY = centroid.scenePosition.y
-                                    }
-                                    onActiveChanged: {
-                                        if (active) {
-                                            root.tabDragging = true
-                                            root.draggedItemId = tabItem.dockItemId
-                                            root.draggedGroupId = tabItem.dockGroupId
-                                            root.draggedIndex = tabItem.dockIndex
-                                            root.dragSceneX = centroid.scenePosition.x
-                                            root.dragSceneY = centroid.scenePosition.y
-                                            return
-                                        }
-                                        if (root.tabDragging &&
-                                                root.draggedItemId === tabItem.dockItemId)
-                                            root.finishTabDrag(
-                                                tabItem.dockItemId,
-                                                root.draggedGroupId,
-                                                root.draggedIndex,
-                                                centroid.scenePosition
+                            Rectangle {
+                                id: dockTabScrollThumb
+                                objectName: "dock-tab-scrollbar-thumb-" +
+                                            (dockGroup.nodeData ? dockGroup.nodeData.id : "")
+                                visible: dockGroup.overflowRequired
+                                x: dockTabScrollBar.position * Math.max(0, dockTabScrollBar.width - width)
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: dockTabScrollBar.thumbWidth
+                                height: 4
+                                radius: 2
+                                color: root.mutedTextColor
+                                opacity: dockScrollArea.pressed || dockScrollArea.containsMouse
+                                         ? 0.85 : 0.5
+                            }
+                            MouseArea {
+                                id: dockScrollArea
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: Qt.SizeHorCursor
+                                property real startContentX: 0
+                                property real startMouseX: 0
+                                onPressed: function(mouse) {
+                                    mouse.accepted = true
+                                    startContentX = dockTabsViewport.contentX
+                                    startMouseX = mouse.x
+                                    if (mouse.x < dockTabScrollThumb.x ||
+                                            mouse.x > dockTabScrollThumb.x + dockTabScrollThumb.width) {
+                                        const trackTravel = dockTabScrollBar.width - dockTabScrollThumb.width
+                                        const contentTravel = dockTabsViewport.contentWidth -
+                                                              dockTabsViewport.width
+                                        if (trackTravel > 0) {
+                                            startContentX = dockTabsViewport.clampContentX(
+                                                (mouse.x - dockTabScrollThumb.width / 2) *
+                                                contentTravel / trackTravel
                                             )
-                                    }
-                                    onCanceled: {
-                                        root.tabDragging = false
-                                        root.draggedItemId = ""
-                                        root.draggedGroupId = ""
-                                        root.draggedIndex = -1
+                                            dockTabsViewport.contentX = startContentX
+                                        }
                                     }
                                 }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    color: tabItem.selected ? root.selectedTabColor : "transparent"
-                                    Rectangle {
-                                        anchors.top: parent.top
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        height: 2
-                                        color: tabItem.selected ? root.accentColor : "transparent"
-                                    }
-                                }
-                                Row {
-                                    anchors.centerIn: parent
-                                    spacing: 7
-                                    Label {
-                                        text: tabItem.itemInfo ? tabItem.itemInfo.icon : ""
-                                        color: tabItem.selected ? root.accentColor : root.mutedTextColor
-                                    }
-                                    Label {
-                                        id: tabLabel
-                                        text: tabItem.itemInfo ? tabItem.itemInfo.title : ""
-                                        color: tabItem.selected ? root.textColor : root.mutedTextColor
-                                        font.pixelSize: 12
-                                    }
-                                }
-                                TapHandler {
-                                    acceptedButtons: Qt.LeftButton
-                                    onTapped: if (root.adapter && dockGroup.nodeData)
-                                        root.adapter.selectItem(dockGroup.nodeData.id, tabItem.dockItemId)
+                                onPositionChanged: function(mouse) {
+                                    if (!pressed)
+                                        return
+                                    const trackTravel = dockTabScrollBar.width - dockTabScrollThumb.width
+                                    const contentTravel = dockTabsViewport.contentWidth -
+                                                          dockTabsViewport.width
+                                    if (trackTravel > 0)
+                                        dockTabsViewport.contentX = dockTabsViewport.clampContentX(
+                                            startContentX + (mouse.x - startMouseX) *
+                                            contentTravel / trackTravel
+                                        )
                                 }
                             }
                         }
-                        Item { Layout.fillWidth: true }
-                    }
+                        RowLayout {
+                            id: dockTabControls
+                            anchors.fill: parent
+                            spacing: 0
+                            Item {
+                                id: dockTabsViewport
+                                objectName: "dock-tab-viewport-" +
+                                            (dockGroup.nodeData ? dockGroup.nodeData.id : "")
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                property real contentX: 0
+                                property real contentWidth: dockTabsRow.implicitWidth
+                            function clampContentX(value) {
+                                return Math.max(0, Math.min(contentWidth - width, value))
+                            }
+                            onContentWidthChanged: {
+                                contentX = clampContentX(contentX)
+                                dockGroup.scheduleTabOverflowUpdate()
+                            }
+                            onWidthChanged: {
+                                contentX = clampContentX(contentX)
+                                dockGroup.scheduleTabOverflowUpdate()
+                            }
+                                property real touchStartContentX: 0
+
+                            RowLayout {
+                                id: dockTabsRow
+                                height: dockTabsViewport.height
+                                width: implicitWidth
+                                x: -dockTabsViewport.contentX
+                                spacing: 0
+                                Repeater {
+                                    id: dockTabsRepeater
+                                    model: dockGroup.nodeData ? dockGroup.nodeData.items : []
+                                    delegate: Item {
+                                        id: tabItem
+                                        required property string modelData
+                                        required property int index
+                                        property string dockItemId: modelData
+                                        property string dockGroupId: dockGroup.nodeData
+                                                                      ? dockGroup.nodeData.id : ""
+                                        property int dockIndex: index
+                                        property int dockTabCount: dockGroup.nodeData
+                                                                  ? dockGroup.nodeData.items.length : 0
+                                        property var dockGroupItem: dockGroup
+                                        objectName: "dock-tab-" + dockGroupId + "-" + dockItemId
+                                        property var itemInfo: root.layoutData.items[modelData]
+                                        property bool selected: dockGroup.nodeData.active_item === modelData
+                                        implicitWidth: Math.min(220, tabLabel.implicitWidth + 34)
+                                        Layout.preferredWidth: implicitWidth
+                                        Layout.fillHeight: true
+                                        opacity: root.tabDragging && root.draggedItemId === dockItemId
+                                                 ? 0.55 : 1
+                                        Component.onCompleted: {
+                                            root.registerTab(tabItem)
+                                            if (selected)
+                                                ensureVisible()
+                                        }
+                                        Component.onDestruction: root.unregisterTab(tabItem)
+
+                                        function ensureVisible() {
+                                            const position = tabItem.x
+                                            if (position < dockTabsViewport.contentX)
+                                                dockTabsViewport.contentX = position
+                                            else if (position + width >
+                                                     dockTabsViewport.contentX + dockTabsViewport.width)
+                                                dockTabsViewport.contentX = position + width - dockTabsViewport.width
+                                        }
+                                        onSelectedChanged: if (selected)
+                                            ensureVisible()
+
+                                        DragHandler {
+                                            id: tabDrag
+                                            target: null
+                                            acceptedDevices: PointerDevice.Mouse
+                                            acceptedButtons: Qt.LeftButton
+                                            cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                            onCentroidChanged: if (active) {
+                                                root.dragSceneX = centroid.scenePosition.x
+                                                root.dragSceneY = centroid.scenePosition.y
+                                            }
+                                            onActiveChanged: {
+                                                if (active) {
+                                                    root.tabDragging = true
+                                                    root.draggedItemId = tabItem.dockItemId
+                                                    root.draggedGroupId = tabItem.dockGroupId
+                                                    root.draggedIndex = tabItem.dockIndex
+                                                    root.dragSceneX = centroid.scenePosition.x
+                                                    root.dragSceneY = centroid.scenePosition.y
+                                                    return
+                                                }
+                                                if (root.tabDragging &&
+                                                        root.draggedItemId === tabItem.dockItemId)
+                                                    root.finishTabDrag(
+                                                        tabItem.dockItemId,
+                                                        root.draggedGroupId,
+                                                        root.draggedIndex,
+                                                        centroid.scenePosition
+                                                    )
+                                            }
+                                            onCanceled: {
+                                                root.tabDragging = false
+                                                root.draggedItemId = ""
+                                                root.draggedGroupId = ""
+                                                root.draggedIndex = -1
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            color: tabItem.selected ? root.selectedTabColor : "transparent"
+                                            Rectangle {
+                                                anchors.top: parent.top
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                height: 2
+                                                color: tabItem.selected ? root.accentColor : "transparent"
+                                            }
+                                        }
+                                        Row {
+                                            anchors.centerIn: parent
+                                            spacing: 7
+                                            Label {
+                                                text: tabItem.itemInfo ? tabItem.itemInfo.icon : ""
+                                                color: tabItem.selected ? root.accentColor : root.mutedTextColor
+                                            }
+                                            Label {
+                                                id: tabLabel
+                                                text: tabItem.itemInfo ? tabItem.itemInfo.title : ""
+                                                width: Math.max(0, tabItem.width - 34)
+                                                color: tabItem.selected ? root.textColor : root.mutedTextColor
+                                                font.pixelSize: 12
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                        TapHandler {
+                                            acceptedButtons: Qt.LeftButton
+                                            onTapped: if (root.adapter && dockGroup.nodeData)
+                                                root.adapter.selectItem(dockGroup.nodeData.id, tabItem.dockItemId)
+                                        }
+                                    }
+                                }
+                            }
+
+                                WheelHandler {
+                                    enabled: dockTabsViewport.contentWidth > dockTabsViewport.width
+                                    target: null
+                                    onWheel: function(event) {
+                                        const delta = event.pixelDelta.x !== 0 ? event.pixelDelta.x
+                                                      : event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                                                      : event.angleDelta.x !== 0 ? event.angleDelta.x
+                                                      : event.angleDelta.y
+                                    dockTabsViewport.contentX = Math.max(
+                                        0, Math.min(
+                                            dockTabsViewport.contentWidth - dockTabsViewport.width,
+                                            dockTabsViewport.contentX - delta
+                                        )
+                                    )
+                                    event.accepted = true
+                                }
+                            }
+                        }
+
+                        ToolButton {
+                            id: dockTabOverflowButton
+                            objectName: "dock-tab-overflow-" +
+                                        (dockGroup.nodeData ? dockGroup.nodeData.id : "")
+                            visible: dockGroup.overflowRequired
+                            text: "⋯"
+                            Layout.preferredWidth: 36
+                            Layout.fillHeight: true
+                            Accessible.name: "Show tabs in " +
+                                             (dockGroup.nodeData ? dockGroup.nodeData.id : "group")
+                            ToolTip.visible: hovered
+                            ToolTip.text: "Select any open tab"
+                            onClicked: dockTabOverflowMenu.popup()
+                            Menu {
+                                id: dockTabOverflowMenu
+                                objectName: "dock-tab-overflow-menu-" +
+                                            (dockGroup.nodeData ? dockGroup.nodeData.id : "")
+                                Repeater {
+                                    id: dockTabOverflowItems
+                                    objectName: "dock-tab-overflow-items-" +
+                                                (dockGroup.nodeData ? dockGroup.nodeData.id : "")
+                                    model: dockGroup.nodeData ? dockGroup.nodeData.items : []
+                                    delegate: MenuItem {
+                                        required property string modelData
+                                        required property int index
+                                        property var itemInfo: root.layoutData.items[modelData]
+                                        objectName: "dock-tab-overflow-item-" +
+                                                    (dockGroup.nodeData ? dockGroup.nodeData.id : "") +
+                                                    "-" + modelData
+                                        text: itemInfo ? itemInfo.title : modelData
+                                        checkable: true
+                                        checked: dockGroup.nodeData.active_item === modelData
+                                        Accessible.name: text + (checked ? ", selected" : "")
+                                        onTriggered: {
+                                            for (let i = 0; i < dockTabsRepeater.count; ++i) {
+                                                const tab = dockTabsRepeater.itemAt(i)
+                                                if (!tab || tab.dockItemId !== modelData)
+                                                    continue
+                                                const position = tab.x
+                                                dockTabsViewport.contentX = Math.max(
+                                                    0, Math.min(
+                                                        dockTabsViewport.contentWidth - dockTabsViewport.width,
+                                                        position < dockTabsViewport.contentX
+                                                            ? position : position + tab.width - dockTabsViewport.width
+                                                    )
+                                                )
+                                                break
+                                            }
+                                            if (root.adapter && dockGroup.nodeData)
+                                                root.adapter.selectItem(dockGroup.nodeData.id, modelData)
+                                        }
+                                    }
+                                }
+                                DragHandler {
+                                    acceptedDevices: PointerDevice.TouchScreen | PointerDevice.TouchPad
+                                    target: null
+                                    onActiveChanged: if (active)
+                                        dockTabsViewport.touchStartContentX = dockTabsViewport.contentX
+                                    onTranslationChanged: if (active)
+                                        dockTabsViewport.contentX = dockTabsViewport.clampContentX(
+                                            dockTabsViewport.touchStartContentX - translation.x
+                                        )
+                                }
+                            }
+                            }
+                        }
+                        }
                     Rectangle {
                         anchors.bottom: parent.bottom
                         width: parent.width

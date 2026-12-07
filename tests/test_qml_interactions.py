@@ -14,6 +14,7 @@ from PySide6.QtCore import (
     QEvent,
     QMimeData,
     QObject,
+    QPoint,
     QPointF,
     Qt,
     QUrl,
@@ -26,6 +27,7 @@ from PySide6.QtGui import (
     QDropEvent,
     QGuiApplication,
     QMouseEvent,
+    QWheelEvent,
 )
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -218,6 +220,161 @@ class QmlDockingInteractionTests(unittest.TestCase):
             [row["itemId"] for row in self.workbench.tabRows("editor")],
             ["readme", "welcome"],
         )
+
+    def test_horizontal_tab_overflow_menu_selects_and_reveals_any_tab(self):
+        self.window.resize(4000, self.window.height())
+        QTest.qWait(30)
+        item_ids = []
+        for index in range(8):
+            item_id = "overflow-editor-{}".format(index)
+            item_ids.append(item_id)
+            self.assertTrue(
+                self.workbench.addRegionGroupItem(
+                    "editor", "main", item_id, "Overflow Editor Document {}".format(index)
+                )
+            )
+
+        strip = self._item("tab-strip-editor-main")
+        tab_strip_height = strip.height()
+        tab_y_before_overflow = self._item(
+            "dock-tab-editor-" + item_ids[0]
+        ).mapToScene(QPointF(0, 0)).y()
+        self.assertFalse(self._item("tab-overflow-editor-main").isVisible())
+        self.window.resize(760, self.window.height())
+        QTest.qWait(50)
+        viewport = self._item("tab-viewport-editor-main")
+        overflow_button = self._item("tab-overflow-editor-main")
+        scrollbar = self._item("tab-scrollbar-editor-main")
+        self.assertTrue(overflow_button.isVisible())
+        self.assertAlmostEqual(strip.height(), tab_strip_height)
+        self.assertTrue(scrollbar.isVisible())
+        self.assertAlmostEqual(
+            self._item("dock-tab-editor-" + item_ids[0]).mapToScene(QPointF(0, 0)).y(),
+            tab_y_before_overflow,
+        )
+        overflow_position = overflow_button.mapToScene(QPointF(0, 0))
+        scrollbar_position = scrollbar.mapToScene(QPointF(0, 0))
+        self.assertLessEqual(
+            scrollbar_position.x() + scrollbar.width(), overflow_position.x() + 0.5,
+            "bar={!r}+{!r}, viewport={!r}+{!r}, button={!r}, root={!r}".format(
+                scrollbar_position.x(), scrollbar.width(),
+                viewport.mapToScene(QPointF(0, 0)).x(), viewport.width(),
+                overflow_position.x(), strip.width(),
+            ),
+        )
+        self.assertAlmostEqual(overflow_button.height(), strip.height())
+        self.assertLess(scrollbar.property("size"), 1)
+        self.assertGreater(viewport.property("contentWidth"), viewport.width())
+
+        initial_scroll = viewport.property("contentX")
+        wheel_position = viewport.mapToScene(QPointF(viewport.width() / 2, viewport.height() / 2))
+        wheel = QWheelEvent(
+            wheel_position,
+            wheel_position,
+            QPoint(0, 0),
+            QPoint(0, -120),
+            Qt.NoButton,
+            Qt.NoModifier,
+            Qt.ScrollPhase.ScrollUpdate,
+            False,
+        )
+        QCoreApplication.sendEvent(self.window, wheel)
+        QTest.qWait(20)
+        self.assertGreater(viewport.property("contentX"), initial_scroll)
+        scroll_range = viewport.property("contentWidth") - viewport.width()
+        expected_position = viewport.property("contentX") / scroll_range
+        thumb = self._item("tab-scrollbar-thumb-editor-main")
+        self.assertAlmostEqual(scrollbar.property("position"), expected_position)
+        self.assertAlmostEqual(
+            thumb.x(), expected_position * (scrollbar.width() - thumb.width())
+        )
+
+        button_position = overflow_button.mapToScene(
+            QPointF(overflow_button.width() / 2, overflow_button.height() / 2)
+        )
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, button_position.toPoint())
+        QTest.qWait(30)
+        self.assertIsNotNone(self._item("tab-overflow-item-editor-main-{}".format(item_ids[0])))
+        self.assertTrue(self.workbench.selectRegionGroupItem("editor", "main", item_ids[0]))
+        QTest.qWait(50)
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(20)
+
+        rows = self.workbench.tabRows("editor")
+        self.assertTrue(next(row for row in rows if row["itemId"] == item_ids[0])["selected"])
+        viewport_after_selection = self._item("tab-viewport-editor-main")
+        selected_tab = self._item("dock-tab-editor-" + item_ids[0])
+        selected_position = selected_tab.mapToItem(viewport_after_selection, QPointF(0, 0))
+        self.assertGreaterEqual(selected_position.x(), -1)
+        self.assertLessEqual(
+            selected_position.x() + selected_tab.width(), viewport_after_selection.width() + 1,
+            "pos={!r}, width={!r}, offset={!r}".format(
+                selected_position.x(), selected_tab.width(),
+                viewport_after_selection.property("contentX"),
+            ),
+        )
+        self.window.resize(4000, self.window.height())
+        QTest.qWait(50)
+        self.assertFalse(self._item("tab-overflow-editor-main").isVisible())
+        self.assertEqual(self._item("tab-scrollbar-editor-main").opacity(), 0)
+
+    def test_tab_overflow_controls_are_hidden_when_tabs_fit(self):
+        self.window.resize(1800, self.window.height())
+        QTest.qWait(50)
+        horizontal_viewport = self._item("tab-viewport-editor-main")
+        horizontal_overflow = self._item("tab-overflow-editor-main")
+        vertical_viewport = self._item("tab-viewport-sidebar-main")
+        vertical_overflow = self._item("tab-overflow-sidebar-main")
+        horizontal_scrollbar = self._item("tab-scrollbar-editor-main")
+        self.assertLessEqual(
+            horizontal_viewport.property("contentWidth"), horizontal_viewport.width() + 0.5
+        )
+        self.assertLessEqual(
+            vertical_viewport.property("contentHeight"), vertical_viewport.height() + 0.5
+        )
+        self.assertFalse(horizontal_overflow.isVisible())
+        self.assertFalse(vertical_overflow.isVisible())
+        self.assertEqual(horizontal_scrollbar.opacity(), 0)
+
+    def test_vertical_tab_overflow_menu_selects_and_reveals_any_tab(self):
+        item_ids = []
+        for index in range(16):
+            item_id = "overflow-sidebar-{}".format(index)
+            item_ids.append(item_id)
+            self.assertTrue(
+                self.workbench.addRegionGroupItem(
+                    "sidebar", "main", item_id, "Sidebar Document {}".format(index)
+                )
+            )
+
+        self.window.resize(1000, 500)
+        QTest.qWait(50)
+        viewport = self._item("tab-viewport-sidebar-main")
+        overflow_button = self._item("tab-overflow-sidebar-main")
+        self.assertTrue(overflow_button.isVisible())
+        self.assertGreater(viewport.property("contentHeight"), viewport.height())
+
+        button_position = overflow_button.mapToScene(
+            QPointF(overflow_button.width() / 2, overflow_button.height() / 2)
+        )
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, button_position.toPoint())
+        QTest.qWait(30)
+        self.assertIsNotNone(self._item("tab-overflow-item-sidebar-main-{}".format(item_ids[0])))
+        self.assertTrue(self.workbench.selectRegionGroupItem("sidebar", "main", item_ids[0]))
+        QTest.qWait(50)
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(20)
+
+        rows = self.workbench.tabRows("sidebar")
+        self.assertTrue(next(row for row in rows if row["itemId"] == item_ids[0])["selected"])
+        selected_tab = self._item("dock-tab-sidebar-" + item_ids[0])
+        selected_position = selected_tab.mapToItem(viewport, QPointF(0, 0))
+        self.assertGreaterEqual(selected_position.y(), -1)
+        self.assertLessEqual(selected_position.y() + selected_tab.height(), viewport.height() + 1)
+        for item_id in item_ids[2:]:
+            self.assertTrue(self.workbench.closeRegionGroupItem("sidebar", "main", item_id))
+        QTest.qWait(50)
+        self.assertFalse(self._item("tab-overflow-sidebar-main").isVisible())
 
     def test_feature_flags_hide_disabled_regions_and_controls(self):
         self._close_workbench()

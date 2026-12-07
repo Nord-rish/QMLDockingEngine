@@ -12,6 +12,7 @@ Item {
     property Component contentDelegate: null
     property var metrics: presentation ? presentation.metrics : null
     property bool systemReducedMotion: presentation.reducedMotion
+    property real overflowScrollbarHeight: 6
     property real insertionLineThickness: 2 / Math.max(1, Screen.devicePixelRatio)
     property real minimumWidth: Math.max(720,
                             (workbench && workbench.sidebarVisible ? workbench.sidebarMinimumWidth : 0) +
@@ -80,6 +81,7 @@ Item {
         const scale = Math.max(1, Screen.devicePixelRatio)
         return Math.round(value * scale) / scale
     }
+
 
     function alignItemPosition(item, x, y) {
         const scenePosition = item.mapToItem(null, x, y)
@@ -1307,7 +1309,7 @@ Item {
                     Layout.rightMargin: editorGroup.region === "sidebar" ? 0 : 40
                     Layout.preferredHeight: editorGroup.region === "sidebar"
                                             ? (item ? item.implicitHeight : 0)
-                                            : window.metrics.tabStripHeight
+                                            : window.metrics.tabStripHeight + 1
                     property var nodeData: editorGroup.nodeData
                     property string region: editorGroup.region
                     property string groupId: editorGroup.dockGroupId
@@ -1768,50 +1770,297 @@ Item {
 
     Component {
         id: horizontalTabStripComponent
-        RowLayout {
+        Item {
             id: horizontalStrip
             objectName: "tab-strip-" + region + "-" + groupId
+            implicitHeight: window.metrics.tabStripHeight
             property var nodeData: null
             property string region: "editor"
             property string groupId: ""
             property real targetWidth: 0
             property real targetHeight: 0
             property bool groupLocked: false
+            property real tabWidth: region === "editor" ? 220 : 120
+            property string activeItemId: nodeData && nodeData.activeItemId
+                                         ? nodeData.activeItemId : ""
+            property bool overflowRequired: false
             Accessible.name: region + " tabs"
             Accessible.role: Accessible.PageTabList
-            spacing: window.metrics.horizontalTabSpacing
-            Repeater {
-                id: horizontalGroupTabs
-                model: horizontalStrip.nodeData ? horizontalStrip.nodeData.tabs : []
-                delegate: Item {
-                    required property string modelData
-                    required property int index
-                    property var tabData: JSON.parse(modelData)
-                    implicitWidth: tab.implicitWidth
-                    implicitHeight: tab.implicitHeight
-                    DockTab {
-                        id: tab
-                        anchors.fill: parent
-                        region: horizontalStrip.region
-                        groupId: horizontalStrip.groupId
-                        itemId: tabData.itemId
-                        title: tabData.title
-                        icon: tabData.icon
-                        content: tabData.content
-                        groupLocked: tabData.groupLocked
-                        supportsSplit: tabData.supportsSplit
-                        allowedTargets: tabData.allowedTargets
-                        splitMode: tabData.splitMode
-                        metrics: window.metrics
-                        closeBehavior: tabData.closeBehavior
-                        selected: tabData.selected
-                        closable: tabData.closable
-                        pinned: tabData.pinned
-                        index: parent.index
-                        tabCount: horizontalGroupTabs.count
-                        dragState: dockDragState
-                        dropTargets: dockDragState.dockRegionTargets
-                        groupTargets: dockDragState.regionGroupTargets
+            function updateOverflowState() {
+                const buttonWidth = horizontalOverflowButton.visible
+                                    ? horizontalOverflowButton.width : 0
+                overflowRequired = horizontalTabsViewport.contentWidth >
+                                   horizontalTabsViewport.width + buttonWidth + 0.5
+            }
+            function scheduleOverflowUpdate() {
+                horizontalOverflowTimer.restart()
+            }
+            function ensureTabVisible(itemId) {
+                if (!horizontalStrip.nodeData || !horizontalStrip.nodeData.tabs)
+                    return
+                let tabIndex = -1
+                for (let i = 0; i < horizontalStrip.nodeData.tabs.length; ++i) {
+                    if (JSON.parse(horizontalStrip.nodeData.tabs[i]).itemId === itemId) {
+                        tabIndex = i
+                        break
+                    }
+                }
+                if (tabIndex < 0)
+                    return
+                const position = tabIndex * (horizontalStrip.tabWidth + window.metrics.horizontalTabSpacing)
+                if (position < horizontalTabsViewport.contentX)
+                    horizontalTabsViewport.contentX = position
+                else if (position + horizontalStrip.tabWidth >
+                         horizontalTabsViewport.contentX + horizontalTabsViewport.width)
+                    horizontalTabsViewport.contentX = position + horizontalStrip.tabWidth - horizontalTabsViewport.width
+            }
+            function ensureActiveTabVisible() {
+                ensureTabVisible(activeItemId)
+            }
+            property string pendingVisibleItemId: ""
+            function scheduleActiveTabReveal() {
+                pendingVisibleItemId = activeItemId
+                horizontalRevealTimer.restart()
+            }
+            onActiveItemIdChanged: scheduleActiveTabReveal()
+            onNodeDataChanged: scheduleActiveTabReveal()
+            Component.onCompleted: {
+                scheduleActiveTabReveal()
+                scheduleOverflowUpdate()
+            }
+            Timer {
+                id: horizontalRevealTimer
+                interval: 0
+                onTriggered: horizontalStrip.ensureTabVisible(horizontalStrip.pendingVisibleItemId)
+            }
+            Timer {
+                id: horizontalOverflowTimer
+                interval: 0
+                onTriggered: horizontalStrip.updateOverflowState()
+            }
+            Item {
+                id: horizontalTabScrollBar
+                objectName: "tab-scrollbar-" + horizontalStrip.region + "-" + horizontalStrip.groupId
+                x: horizontalTabsViewport.x
+                y: 0
+                width: horizontalTabsViewport.width
+                height: window.overflowScrollbarHeight
+                z: 20
+                visible: true
+                enabled: horizontalStrip.overflowRequired
+                opacity: horizontalStrip.overflowRequired ? 1 : 0
+                Accessible.ignored: !horizontalStrip.overflowRequired
+                property real size: horizontalTabsViewport.contentWidth > 0
+                                    ? Math.min(1, horizontalTabsViewport.width /
+                                               horizontalTabsViewport.contentWidth) : 1
+                property real position: {
+                    const scrollRange = horizontalTabsViewport.contentWidth - horizontalTabsViewport.width
+                    return scrollRange > 0 ? horizontalTabsViewport.contentX / scrollRange : 0
+                }
+                property real thumbWidth: Math.min(width, Math.max(24, width * size))
+                Accessible.name: "Horizontal tab strip scrollbar"
+
+                Rectangle {
+                    id: horizontalScrollThumb
+                    objectName: "tab-scrollbar-thumb-" +
+                                horizontalStrip.region + "-" + horizontalStrip.groupId
+                    visible: horizontalStrip.overflowRequired
+                    x: horizontalTabScrollBar.position *
+                       Math.max(0, horizontalTabScrollBar.width - width)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: horizontalTabScrollBar.thumbWidth
+                    height: 4
+                    radius: 2
+                    color: "#858585"
+                    opacity: horizontalScrollArea.pressed || horizontalScrollArea.containsMouse
+                             ? 0.85 : 0.5
+                }
+                MouseArea {
+                    id: horizontalScrollArea
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.SizeHorCursor
+                    property real startContentX: 0
+                    property real startMouseX: 0
+                    onPressed: function(mouse) {
+                        mouse.accepted = true
+                        startContentX = horizontalTabsViewport.contentX
+                        startMouseX = mouse.x
+                        if (mouse.x < horizontalScrollThumb.x ||
+                                mouse.x > horizontalScrollThumb.x + horizontalScrollThumb.width) {
+                            const trackTravel = horizontalTabScrollBar.width - horizontalScrollThumb.width
+                            const contentTravel = horizontalTabsViewport.contentWidth - horizontalTabsViewport.width
+                            if (trackTravel > 0) {
+                                startContentX = horizontalTabsViewport.clampContentX(
+                                    (mouse.x - horizontalScrollThumb.width / 2) *
+                                    contentTravel / trackTravel
+                                )
+                                horizontalTabsViewport.contentX = startContentX
+                            }
+                        }
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (!pressed)
+                            return
+                        const trackTravel = horizontalTabScrollBar.width - horizontalScrollThumb.width
+                        const contentTravel = horizontalTabsViewport.contentWidth - horizontalTabsViewport.width
+                        if (trackTravel > 0)
+                            horizontalTabsViewport.contentX = horizontalTabsViewport.clampContentX(
+                                startContentX + (mouse.x - startMouseX) * contentTravel / trackTravel
+                            )
+                    }
+                }
+            }
+            RowLayout {
+                id: horizontalTabControls
+                anchors.fill: parent
+                spacing: 0
+            Item {
+                id: horizontalTabsViewport
+                objectName: "tab-viewport-" + horizontalStrip.region + "-" + horizontalStrip.groupId
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                property real contentX: 0
+                property real contentWidth: horizontalTabsRow.implicitWidth
+                function clampContentX(value) {
+                    return Math.max(0, Math.min(contentWidth - width, value))
+                }
+                onContentWidthChanged: {
+                    contentX = clampContentX(contentX)
+                    horizontalStrip.scheduleOverflowUpdate()
+                }
+                onWidthChanged: {
+                    contentX = clampContentX(contentX)
+                    horizontalStrip.scheduleOverflowUpdate()
+                }
+                property real touchStartContentX: 0
+                RowLayout {
+                    id: horizontalTabsRow
+                    height: horizontalTabsViewport.height
+                    width: implicitWidth
+                    x: -horizontalTabsViewport.contentX
+                    spacing: window.metrics.horizontalTabSpacing
+                    Repeater {
+                        id: horizontalGroupTabs
+                        model: horizontalStrip.nodeData ? horizontalStrip.nodeData.tabs : []
+                        delegate: Item {
+                            id: horizontalTabDelegate
+                            required property string modelData
+                            required property int index
+                            property var tabData: JSON.parse(modelData)
+                            property bool selected: tabData.selected
+                            implicitWidth: horizontalStrip.tabWidth
+                            Layout.preferredWidth: implicitWidth
+                            Layout.fillHeight: true
+                            DockTab {
+                                id: tab
+                                anchors.fill: parent
+                                region: horizontalStrip.region
+                                groupId: horizontalStrip.groupId
+                                itemId: tabData.itemId
+                                title: tabData.title
+                                icon: tabData.icon
+                                content: tabData.content
+                                groupLocked: tabData.groupLocked
+                                supportsSplit: tabData.supportsSplit
+                                allowedTargets: tabData.allowedTargets
+                                splitMode: tabData.splitMode
+                                metrics: window.metrics
+                                closeBehavior: tabData.closeBehavior
+                                selected: tabData.selected
+                                closable: tabData.closable
+                                pinned: tabData.pinned
+                                index: horizontalTabDelegate.index
+                                tabCount: horizontalGroupTabs.count
+                                dragState: dockDragState
+                                dropTargets: dockDragState.dockRegionTargets
+                                groupTargets: dockDragState.regionGroupTargets
+                                overflowViewport: horizontalTabsViewport
+                                overflowPosition: horizontalTabDelegate.x
+                                maximumTabWidth: horizontalStrip.tabWidth
+                            }
+                            function ensureVisible() {
+                                const position = horizontalTabDelegate.x
+                                if (position < horizontalTabsViewport.contentX)
+                                    horizontalTabsViewport.contentX = position
+                                else if (position + width >
+                                         horizontalTabsViewport.contentX + horizontalTabsViewport.width)
+                                    horizontalTabsViewport.contentX = position + width - horizontalTabsViewport.width
+                            }
+                            onSelectedChanged: if (selected)
+                                ensureVisible()
+                            Component.onCompleted: if (selected)
+                                ensureVisible()
+                        }
+                    }
+                }
+                WheelHandler {
+                    enabled: horizontalTabsViewport.contentWidth > horizontalTabsViewport.width
+                    target: null
+                    onWheel: function(event) {
+                        const delta = event.pixelDelta.x !== 0 ? event.pixelDelta.x
+                                      : event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                                      : event.angleDelta.x !== 0 ? event.angleDelta.x
+                                      : event.angleDelta.y
+                        horizontalTabsViewport.contentX = Math.max(
+                            0, Math.min(
+                                horizontalTabsViewport.contentWidth - horizontalTabsViewport.width,
+                                horizontalTabsViewport.contentX - delta
+                            )
+                        )
+                        event.accepted = true
+                    }
+                }
+                DragHandler {
+                    acceptedDevices: PointerDevice.TouchScreen | PointerDevice.TouchPad
+                    target: null
+                    onActiveChanged: if (active)
+                        horizontalTabsViewport.touchStartContentX = horizontalTabsViewport.contentX
+                    onTranslationChanged: if (active)
+                        horizontalTabsViewport.contentX = horizontalTabsViewport.clampContentX(
+                            horizontalTabsViewport.touchStartContentX - translation.x
+                        )
+                }
+            }
+            ToolButton {
+                id: horizontalOverflowButton
+                objectName: "tab-overflow-" + horizontalStrip.region + "-" + horizontalStrip.groupId
+                visible: horizontalStrip.overflowRequired
+                text: "⋯"
+                Layout.preferredWidth: 36
+                Layout.fillHeight: true
+                Accessible.name: "Show tabs in " + horizontalStrip.region + " group"
+                Accessible.description: horizontalTabsViewport.contentWidth > horizontalTabsViewport.width
+                                        ? "Some tabs are outside the visible strip; select any open tab"
+                                        : "Select any open tab"
+                ToolTip.visible: hovered
+                ToolTip.text: "Select any open tab"
+                onClicked: horizontalTabOverflowMenu.popup()
+                Menu {
+                    id: horizontalTabOverflowMenu
+                    objectName: "tab-overflow-menu-" + horizontalStrip.region + "-" + horizontalStrip.groupId
+                    Repeater {
+                        model: horizontalStrip.nodeData ? horizontalStrip.nodeData.tabs : []
+                        delegate: MenuItem {
+                            required property string modelData
+                            required property int index
+                            property var tabData: JSON.parse(modelData)
+                            objectName: "tab-overflow-item-" + horizontalStrip.region + "-" +
+                                        horizontalStrip.groupId + "-" + tabData.itemId
+                            text: (tabData.pinned ? "● " : "") + tabData.title
+                            checkable: true
+                            checked: tabData.selected
+                            Accessible.name: tabData.title + (checked ? ", selected" : "")
+                            onTriggered: {
+                                horizontalStrip.ensureTabVisible(tabData.itemId)
+                                workbench.selectRegionGroupItem(
+                                    horizontalStrip.region, horizontalStrip.groupId, tabData.itemId
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1844,9 +2093,10 @@ Item {
                 }
             }
             ToolButton {
+                id: horizontalAddTabButton
                 objectName: "add-tab-" + horizontalStrip.region + "-" + horizontalStrip.groupId
                 text: "+"
-                Layout.preferredHeight: window.metrics.addTabButtonHeight
+                Layout.fillHeight: true
                 Accessible.name: "Add tab to " + horizontalStrip.region + " group"
                 Accessible.description: horizontalStrip.groupLocked
                                          ? "Group locked; new dock items cannot be added"
@@ -1854,6 +2104,7 @@ Item {
                 ToolTip.visible: hovered
                 ToolTip.text: horizontalStrip.groupLocked ? "Group is locked" : "Add a tab"
                 onClicked: horizontalAddTabMenu.popup()
+            }
             }
         }
     }
@@ -1869,41 +2120,207 @@ Item {
             property real targetWidth: 0
             property real targetHeight: 0
             property bool groupLocked: false
+            property real maxTabViewportHeight: 320
+            property string activeItemId: nodeData && nodeData.activeItemId
+                                         ? nodeData.activeItemId : ""
+            property bool overflowRequired: false
             Accessible.name: region + " tabs"
             Accessible.role: Accessible.PageTabList
             spacing: window.metrics.verticalTabSpacing
-            Repeater {
-                id: verticalGroupTabs
-                model: verticalStrip.nodeData ? verticalStrip.nodeData.tabs : []
-                delegate: Item {
-                    required property string modelData
-                    required property int index
-                    property var tabData: JSON.parse(modelData)
-                    Layout.fillWidth: true
-                    implicitHeight: tab.implicitHeight
-                    DockTab {
-                        id: tab
-                        anchors.fill: parent
-                        region: verticalStrip.region
-                        groupId: verticalStrip.groupId
-                        itemId: tabData.itemId
-                        title: tabData.title
-                        icon: tabData.icon
-                        content: tabData.content
-                        groupLocked: tabData.groupLocked
-                        supportsSplit: tabData.supportsSplit
-                        allowedTargets: tabData.allowedTargets
-                        splitMode: tabData.splitMode
-                        metrics: window.metrics
-                        closeBehavior: tabData.closeBehavior
-                        selected: tabData.selected
-                        closable: tabData.closable
-                        pinned: tabData.pinned
-                        index: parent.index
-                        tabCount: verticalGroupTabs.count
-                        dragState: dockDragState
-                        dropTargets: dockDragState.dockRegionTargets
-                        groupTargets: dockDragState.regionGroupTargets
+            function ensureTabVisible(itemId) {
+                for (let i = 0; i < verticalGroupTabs.count; ++i) {
+                    const delegate = verticalGroupTabs.itemAt(i)
+                    if (!delegate || delegate.tabData.itemId !== itemId)
+                        continue
+                    const position = delegate.y
+                    if (position < verticalTabsViewport.contentY)
+                        verticalTabsViewport.contentY = position
+                    else if (position + delegate.height >
+                             verticalTabsViewport.contentY + verticalTabsViewport.height)
+                        verticalTabsViewport.contentY = position + delegate.height - verticalTabsViewport.height
+                    break
+                }
+            }
+            function ensureActiveTabVisible() {
+                ensureTabVisible(activeItemId)
+            }
+            function updateOverflowState() {
+                const buttonExtent = verticalOverflowButton.visible
+                                     ? verticalOverflowButton.height + verticalStrip.spacing : 0
+                const availableWithoutButton = Math.min(
+                    verticalStrip.maxTabViewportHeight,
+                    verticalTabsViewport.height + buttonExtent
+                )
+                overflowRequired = verticalTabsViewport.contentHeight >
+                                   availableWithoutButton + 0.5
+            }
+            function scheduleOverflowUpdate() {
+                verticalOverflowTimer.restart()
+            }
+            property string pendingVisibleItemId: ""
+            function scheduleActiveTabReveal() {
+                pendingVisibleItemId = activeItemId
+                verticalRevealTimer.restart()
+            }
+            onActiveItemIdChanged: scheduleActiveTabReveal()
+            onNodeDataChanged: scheduleActiveTabReveal()
+            Component.onCompleted: {
+                scheduleActiveTabReveal()
+                scheduleOverflowUpdate()
+            }
+            Timer {
+                id: verticalRevealTimer
+                interval: 0
+                onTriggered: verticalStrip.ensureTabVisible(verticalStrip.pendingVisibleItemId)
+            }
+            Timer {
+                id: verticalOverflowTimer
+                interval: 0
+                onTriggered: verticalStrip.updateOverflowState()
+            }
+            Item {
+                id: verticalTabsViewport
+                objectName: "tab-viewport-" + verticalStrip.region + "-" + verticalStrip.groupId
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                implicitHeight: Math.min(contentHeight, verticalStrip.maxTabViewportHeight)
+                property real contentY: 0
+                property real contentHeight: verticalTabsColumn.implicitHeight
+                function clampContentY(value) {
+                    return Math.max(0, Math.min(contentHeight - height, value))
+                }
+                onContentHeightChanged: {
+                    contentY = clampContentY(contentY)
+                    verticalStrip.scheduleOverflowUpdate()
+                }
+                onHeightChanged: {
+                    contentY = clampContentY(contentY)
+                    verticalStrip.scheduleOverflowUpdate()
+                }
+                property real touchStartContentY: 0
+                ColumnLayout {
+                    id: verticalTabsColumn
+                    width: verticalTabsViewport.width
+                    height: implicitHeight
+                    y: -verticalTabsViewport.contentY
+                    spacing: window.metrics.verticalTabSpacing
+                    Repeater {
+                        id: verticalGroupTabs
+                        model: verticalStrip.nodeData ? verticalStrip.nodeData.tabs : []
+                        delegate: Item {
+                            id: verticalTabDelegate
+                            required property string modelData
+                            required property int index
+                            property var tabData: JSON.parse(modelData)
+                            property bool selected: tabData.selected
+                            property Item tabItem: tab
+                            Layout.fillWidth: true
+                            implicitHeight: tab.implicitHeight
+                            Layout.preferredHeight: implicitHeight
+                            DockTab {
+                                id: tab
+                                anchors.fill: parent
+                                region: verticalStrip.region
+                                groupId: verticalStrip.groupId
+                                itemId: tabData.itemId
+                                title: tabData.title
+                                icon: tabData.icon
+                                content: tabData.content
+                                groupLocked: tabData.groupLocked
+                                supportsSplit: tabData.supportsSplit
+                                allowedTargets: tabData.allowedTargets
+                                splitMode: tabData.splitMode
+                                metrics: window.metrics
+                                closeBehavior: tabData.closeBehavior
+                                selected: tabData.selected
+                                closable: tabData.closable
+                                pinned: tabData.pinned
+                                index: verticalTabDelegate.index
+                                tabCount: verticalGroupTabs.count
+                                dragState: dockDragState
+                                dropTargets: dockDragState.dockRegionTargets
+                                groupTargets: dockDragState.regionGroupTargets
+                                overflowViewport: verticalTabsViewport
+                                overflowPosition: verticalTabDelegate.y
+                            }
+                            function ensureVisible() {
+                                const position = verticalTabDelegate.y
+                                if (position < verticalTabsViewport.contentY)
+                                    verticalTabsViewport.contentY = position
+                                else if (position + height >
+                                         verticalTabsViewport.contentY + verticalTabsViewport.height)
+                                    verticalTabsViewport.contentY = position + height - verticalTabsViewport.height
+                            }
+                            onSelectedChanged: if (selected)
+                                ensureVisible()
+                            Component.onCompleted: if (selected)
+                                ensureVisible()
+                        }
+                    }
+                }
+                WheelHandler {
+                    enabled: verticalTabsViewport.contentHeight > verticalTabsViewport.height
+                    target: null
+                    onWheel: function(event) {
+                        const delta = event.pixelDelta.y !== 0
+                                      ? event.pixelDelta.y : event.angleDelta.y
+                        verticalTabsViewport.contentY = Math.max(
+                            0, Math.min(
+                                verticalTabsViewport.contentHeight - verticalTabsViewport.height,
+                                verticalTabsViewport.contentY - delta
+                            )
+                        )
+                        event.accepted = true
+                    }
+                }
+                DragHandler {
+                    acceptedDevices: PointerDevice.TouchScreen | PointerDevice.TouchPad
+                    target: null
+                    onActiveChanged: if (active)
+                        verticalTabsViewport.touchStartContentY = verticalTabsViewport.contentY
+                    onTranslationChanged: if (active)
+                        verticalTabsViewport.contentY = verticalTabsViewport.clampContentY(
+                            verticalTabsViewport.touchStartContentY - translation.y
+                        )
+                }
+            }
+            ToolButton {
+                id: verticalOverflowButton
+                objectName: "tab-overflow-" + verticalStrip.region + "-" + verticalStrip.groupId
+                visible: verticalStrip.overflowRequired
+                Layout.fillWidth: true
+                Layout.preferredHeight: window.metrics.addTabButtonHeight
+                text: "⋯"
+                Accessible.name: "Show tabs in " + verticalStrip.region + " group"
+                Accessible.description: verticalTabsViewport.contentHeight > verticalTabsViewport.height
+                                        ? "Some tabs are outside the visible strip; select any open tab"
+                                        : "Select any open tab"
+                ToolTip.visible: hovered
+                ToolTip.text: "Select any open tab"
+                onClicked: verticalTabOverflowMenu.popup()
+                Menu {
+                    id: verticalTabOverflowMenu
+                    objectName: "tab-overflow-menu-" + verticalStrip.region + "-" + verticalStrip.groupId
+                    Repeater {
+                        model: verticalStrip.nodeData ? verticalStrip.nodeData.tabs : []
+                        delegate: MenuItem {
+                            required property string modelData
+                            required property int index
+                            property var tabData: JSON.parse(modelData)
+                            objectName: "tab-overflow-item-" + verticalStrip.region + "-" +
+                                        verticalStrip.groupId + "-" + tabData.itemId
+                            text: tabData.title
+                            checkable: true
+                            checked: tabData.selected
+                            Accessible.name: tabData.title + (checked ? ", selected" : "")
+                            onTriggered: {
+                                verticalStrip.ensureTabVisible(tabData.itemId)
+                                workbench.selectRegionGroupItem(
+                                    verticalStrip.region, verticalStrip.groupId, tabData.itemId
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -77,6 +77,14 @@ class DockLayoutViewTests(unittest.TestCase):
 
         self.assertGreater(view.property("minimumDockWidth"), 0)
         self.assertEqual(view.property("minimumDockWidth"), layout.minimum_size()[0])
+        main_tab_viewport = find_visual_item(view, "dock-tab-viewport-main")
+        main_overflow_button = find_visual_item(view, "dock-tab-overflow-main")
+        main_scrollbar = find_visual_item(view, "dock-tab-scrollbar-main")
+        self.assertFalse(main_overflow_button.isVisible())
+        self.assertEqual(main_scrollbar.opacity(), 0)
+        self.assertLessEqual(
+            main_tab_viewport.property("contentWidth"), main_tab_viewport.width() + 0.5
+        )
         self.assertTrue(adapter.selectItem("main", "files"))
 
         handle = window.findChild(
@@ -237,6 +245,147 @@ class DockLayoutViewTests(unittest.TestCase):
         self.assertEqual(group_count(layout.to_dict()["root"]), initial_group_count)
         self.assertEqual(layout.to_dict()["root"]["type"], "split")
         self.assertNotEqual(layout._find_item_group("notes").id, "details-group")
+
+    def test_tab_overflow_menu_selects_and_reveals_any_tab(self):
+        layout = DockLayout()
+        item_ids = []
+        for index in range(10):
+            item_id = "overflow-{}".format(index)
+            item_ids.append(item_id)
+            layout.add_item(
+                DockItem(item_id, "Overflow Document {}".format(index)), "main"
+            )
+        adapter = DockLayoutAdapter(layout)
+
+        engine = QQmlApplicationEngine()
+        engine.addImportPath(str(SRC))
+        engine.rootContext().setContextProperty("dockAdapter", adapter)
+        qml_errors = []
+        engine.warnings.connect(lambda warnings: qml_errors.extend(str(error) for error in warnings))
+        engine.load(QUrl.fromLocalFile(str(EXAMPLE_QML)))
+        self.assertTrue(engine.rootObjects(), "example QML failed to load: {!r}".format(qml_errors))
+        window = engine.rootObjects()[0]
+        window.resize(3000, window.height())
+        window.show()
+        QTest.qWait(50)
+
+        def find_item(object_name):
+            def find_descendant(item):
+                for child in item.childItems():
+                    if child.objectName() == object_name:
+                        return child
+                    found = find_descendant(child)
+                    if found is not None:
+                        return found
+                return None
+
+            for qt_window in QGuiApplication.allWindows():
+                root_item = qt_window.contentItem()
+                if root_item and root_item.objectName() == object_name:
+                    return root_item
+                if root_item:
+                    found = find_descendant(root_item)
+                    if found is not None:
+                        return found
+            return None
+
+        viewport = find_item("dock-tab-viewport-main")
+        overflow_button = find_item("dock-tab-overflow-main")
+        scrollbar = find_item("dock-tab-scrollbar-main")
+        dock_tab_strip = find_item("dock-tab-strip-main")
+        tab_y_before_overflow = find_item(
+            "dock-tab-main-{}".format(item_ids[0])
+        ).mapToScene(QPointF(0, 0)).y()
+        self.assertIsNotNone(viewport)
+        self.assertIsNotNone(overflow_button)
+        self.assertIsNotNone(scrollbar)
+        strip_height = dock_tab_strip.height()
+        self.assertFalse(overflow_button.isVisible())
+        self.assertEqual(scrollbar.opacity(), 0)
+        window.resize(760, window.height())
+        QTest.qWait(50)
+        self.assertTrue(overflow_button.isVisible())
+        self.assertTrue(scrollbar.isVisible())
+        self.assertAlmostEqual(dock_tab_strip.height(), strip_height)
+        self.assertAlmostEqual(
+            find_item("dock-tab-main-{}".format(item_ids[0])).mapToScene(QPointF(0, 0)).y(),
+            tab_y_before_overflow,
+        )
+        overflow_position = overflow_button.mapToScene(QPointF(0, 0))
+        scrollbar_position = scrollbar.mapToScene(QPointF(0, 0))
+        self.assertLessEqual(scrollbar_position.x() + scrollbar.width(), overflow_position.x() + 0.5)
+        self.assertAlmostEqual(overflow_button.height(), dock_tab_strip.height())
+        self.assertLess(scrollbar.property("size"), 1)
+        self.assertGreater(viewport.property("contentWidth"), viewport.width())
+
+        position = overflow_button.mapToScene(
+            QPointF(overflow_button.width() / 2, overflow_button.height() / 2)
+        )
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+        QTest.qWait(30)
+        menu = window.findChild(QObject, "dock-tab-overflow-menu-main")
+        self.assertIsNotNone(menu, "overflow menu object was not created")
+        self.assertTrue(menu.property("visible"), "overflow menu did not open")
+        menu_repeater = menu.findChild(QObject, "dock-tab-overflow-items-main")
+        self.assertIsNotNone(menu_repeater)
+        self.assertEqual(menu_repeater.property("count"), len(item_ids))
+        selected_item_id = item_ids[4]
+        self.assertTrue(adapter.selectItem("main", selected_item_id))
+        QTest.qWait(50)
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.qWait(20)
+
+        self.assertEqual(layout._find_group("main").active_item, selected_item_id)
+        selected_tab = find_item("dock-tab-main-{}".format(selected_item_id))
+        selected_position = selected_tab.mapToItem(viewport, QPointF(0, 0))
+        self.assertGreaterEqual(selected_position.x(), -1)
+        self.assertLessEqual(selected_position.x() + selected_tab.width(), viewport.width() + 1)
+        scroll_range = viewport.property("contentWidth") - viewport.width()
+        expected_position = viewport.property("contentX") / scroll_range
+        thumb = find_item("dock-tab-scrollbar-thumb-main")
+        self.assertAlmostEqual(scrollbar.property("position"), expected_position)
+        self.assertAlmostEqual(thumb.x(), expected_position * (scrollbar.width() - thumb.width()))
+
+        thumb_start = thumb.mapToScene(QPointF(thumb.width() / 2, thumb.height() / 2))
+        thumb_end = QPointF(
+            thumb_start.x() + scrollbar.width() - thumb.width(), thumb_start.y()
+        )
+        QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, thumb_start.toPoint())
+        QCoreApplication.sendEvent(
+            window,
+            QMouseEvent(
+                QEvent.MouseMove,
+                thumb_end,
+                thumb_end,
+                thumb_end,
+                Qt.NoButton,
+                Qt.LeftButton,
+                Qt.NoModifier,
+            ),
+        )
+        QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, thumb_end.toPoint())
+        QTest.qWait(30)
+        self.assertAlmostEqual(
+            viewport.property("contentX"),
+            viewport.property("contentWidth") - viewport.width(),
+            places=1,
+            msg="contentX={!r}, range={!r}, bar position={!r}, thumb x={!r}, thumb bounds={!r}".format(
+                viewport.property("contentX"),
+                viewport.property("contentWidth") - viewport.width(),
+                scrollbar.property("position"),
+                thumb.x(),
+                (thumb.mapToScene(QPointF(0, 0)).x(), thumb.mapToScene(QPointF(0, 0)).y(),
+                 thumb.width(), thumb.height()),
+            ),
+        )
+        self.assertEqual(layout._find_group("main").items, item_ids)
+        window.resize(3000, window.height())
+        QTest.qWait(50)
+        self.assertFalse(find_item("dock-tab-overflow-main").isVisible())
+        self.assertEqual(find_item("dock-tab-scrollbar-main").opacity(), 0)
+        window.close()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 if __name__ == "__main__":
