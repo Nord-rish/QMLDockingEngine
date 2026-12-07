@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "qmldockingengine"
 version = "0.1.0"
-description = "A PySide6 and Qt Quick docking workbench with a reusable layout model"
+description = "A reusable PySide6 and Qt Quick docking engine with an optional workbench shell"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.9"
@@ -22,4 +22,11 @@ where = ["src"]
 include = ["qml_docking_engine*"]
 
 [tool.setuptools.package-data]
-qml_docking_engine = ["Main.qml", "DockTab.qml"]
+qml_docking_engine = [
+    "Main.qml",
+    "DemoWindow.qml",
+    "DockingSurface.qml",
+    "DockTab.qml",
+    "DockLayoutView.qml",
+    "qmldir",
+]

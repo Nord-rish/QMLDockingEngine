@@ -63,6 +63,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.workbench = workbench or full_workbench()
         self.presentation = presentation or DockingPresentation(reduced_motion=reduced_motion)
         self.engine = QQmlApplicationEngine()
+        self.engine.addImportPath(str(QML_PATH.parent.parent))
         self.engine.rootContext().setContextProperty("workbench", self.workbench)
         self.engine.rootContext().setContextProperty("presentation", self.presentation)
         self.engine.load(QUrl.fromLocalFile(str(QML_PATH)))
@@ -97,10 +98,126 @@ class QmlDockingInteractionTests(unittest.TestCase):
                 yield child
                 yield from walk(child)
 
-        return list(walk(root))
+        # DockingSurface is nested in the window now. Include popup/menu items
+        # too; Qt Quick Controls may parent those to a separate popup window.
+        popup_items = []
+        for window in QGuiApplication.allWindows():
+            popup_items.extend(window.findChildren(QQuickItem))
+        return list(walk(root)) + popup_items
 
     def _item(self, object_name):
         return next(item for item in self._visual_items() if item.objectName() == object_name)
+
+    def test_drag_preview_identifies_the_tab_in_hand(self):
+        source = self._item("dock-tab-sidebar-explorer")
+        target = self._item("dock-tab-sidebar-search")
+        end = self._start_drag(source, target, x_fraction=0.8)
+
+        preview = self._item("dock-tab-drag-preview")
+        preview_label = self._item("dock-tab-drag-preview-label")
+        cursor_handler = self.window.findChild(QObject, "dock-drag-cursor-handler")
+        insertion_indicator = self._item("tab-insertion-indicator-sidebar-main")
+        self.assertTrue(preview.isVisible())
+        self.assertIn("Sidebar Tab 1", preview_label.property("text"))
+        self.assertTrue(insertion_indicator.isVisible())
+        self.assertIsNotNone(cursor_handler)
+        self.assertTrue(cursor_handler.property("enabled"))
+        self.assertEqual(cursor_handler.property("cursorShape"), Qt.ClosedHandCursor)
+
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
+        QTest.qWait(40)
+
+    def test_cross_region_tabbar_drop_shows_insertion_position(self):
+        self.window.resize(1800, self.window.height())
+        QTest.qWait(40)
+        descriptor = {
+            "id": "portable-view",
+            "title": "Portable View",
+            "min_width": 100,
+            "min_height": 80,
+            "allowed_targets": ["editor", "sidebar"],
+        }
+        self.assertTrue(
+            self.workbench.addDockItemFromJson("editor", "main", json.dumps(descriptor))
+        )
+        QTest.qWait(40)
+
+        source = self._item("dock-tab-editor-portable-view")
+        target = self._item("dock-tab-sidebar-explorer")
+        end = self._start_drag(source, target, x_fraction=0.5, y_fraction=0.8)
+        indicator = self._item("tab-insertion-indicator-sidebar-main")
+        self.assertTrue(indicator.isVisible())
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
+        QTest.qWait(50)
+
+        self.assertNotIn("portable-view", self.workbench._layouts["editor"].items)
+        self.assertEqual(
+            self.workbench._layouts["sidebar"]._find_group("main").items,
+            ["explorer", "portable-view", "search", "source-control"],
+        )
+
+    def test_drop_past_rightmost_workbench_tab_appends_with_hint(self):
+        self.window.resize(1800, self.window.height())
+        QTest.qWait(40)
+        source = self._item("dock-tab-editor-welcome")
+        strip = self._item("tab-strip-editor-main")
+        end = strip.mapToScene(QPointF(strip.width() * 0.99, strip.height() / 2))
+
+        self._start_drag(source, strip, x_fraction=0.99, y_fraction=0.5)
+        insertion_line = self._item("tab-insertion-indicator-editor-main")
+        self.assertTrue(insertion_line.isVisible())
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
+        QTest.qWait(40)
+        self.assertEqual(
+            [row["itemId"] for row in self.workbench.tabRows("editor")],
+            ["readme", "welcome"],
+        )
+
+    def test_workbench_insertion_line_keeps_constant_width_across_tab_halves(self):
+        source = self._item("dock-tab-editor-welcome")
+        target = self._item("dock-tab-editor-readme")
+        after = target.mapToScene(QPointF(target.width() * 0.9, target.height() / 2))
+        self._start_drag(source, target, x_fraction=0.1, y_fraction=0.5)
+
+        indicator = self._item("tab-insertion-indicator-editor-main")
+        self.assertTrue(indicator.isVisible())
+        dpr = 2 / self._item("Main").property("insertionLineThickness")
+        self.assertAlmostEqual(indicator.width() * dpr, 2)
+
+        def assert_device_pixel_aligned():
+            scene_position = indicator.mapToScene(QPointF(0, 0))
+            self.assertAlmostEqual(scene_position.x() * dpr,
+                                   round(scene_position.x() * dpr), places=5)
+
+        assert_device_pixel_aligned()
+        before_x = indicator.x()
+        move = QMouseEvent(
+            QEvent.MouseMove, after, after, after,
+            Qt.NoButton, Qt.LeftButton, Qt.NoModifier
+        )
+        QCoreApplication.sendEvent(self.window, move)
+        QTest.qWait(20)
+        self.assertTrue(indicator.isVisible())
+        self.assertAlmostEqual(indicator.width() * dpr, 2)
+        assert_device_pixel_aligned()
+        self.assertNotEqual(indicator.x(), before_x)
+
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, after.toPoint())
+        QTest.qWait(40)
+
+    def test_drop_past_rightmost_tab_appends_with_insertion_hint(self):
+        source = self._item("dock-tab-editor-welcome")
+        strip = self._item("tab-strip-editor-main")
+        end = strip.mapToScene(QPointF(strip.width() - 3, strip.height() / 2))
+        self._start_drag(source, strip, x_fraction=1.0, y_fraction=0.5)
+        insertion_line = self._item("tab-insertion-indicator-editor-main")
+        self.assertTrue(insertion_line.isVisible())
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
+        QTest.qWait(40)
+        self.assertEqual(
+            [row["itemId"] for row in self.workbench.tabRows("editor")],
+            ["readme", "welcome"],
+        )
 
     def test_feature_flags_hide_disabled_regions_and_controls(self):
         self._close_workbench()
@@ -180,17 +297,22 @@ class QmlDockingInteractionTests(unittest.TestCase):
         start = source.mapToScene(QPointF(source.width() / 2, source.height() / 2))
         end = target.mapToScene(QPointF(target.width() * x_fraction, target.height() * y_fraction))
         QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, start.toPoint())
-        move = QMouseEvent(
-            QEvent.MouseMove,
-            end,
-            end,
-            end,
-            Qt.NoButton,
-            Qt.LeftButton,
-            Qt.NoModifier,
-        )
-        QCoreApplication.sendEvent(self.window, move)
-        QTest.qWait(20)
+        delta = end - start
+        distance = (delta.x() ** 2 + delta.y() ** 2) ** 0.5
+        positions = [start + delta * min(1.0, 20.0 / distance), end] if distance > 20 else [end]
+        for position in positions:
+            move = QMouseEvent(
+                QEvent.MouseMove,
+                position,
+                position,
+                position,
+                Qt.NoButton,
+                Qt.LeftButton,
+                Qt.NoModifier,
+            )
+            QCoreApplication.sendEvent(self.window, move)
+            QTest.qWait(10)
+        QTest.qWait(10)
         return end
 
     def test_same_region_reorder_and_cross_region_tab_move(self):
@@ -1222,6 +1344,8 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(self.workbench.addRegionGroupItem("editor", "main", "", "New Tab"))
 
     def test_split_item_menu_shows_two_panes_and_routes_navigation_mode(self):
+        self.window.resize(1800, self.window.height())
+        QTest.qWait(40)
         split_item = {
             "id": "host-split-item",
             "title": "Host Split Item",
@@ -1239,13 +1363,15 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
         def open_menu():
             tab = self._item("dock-tab-editor-host-split-item")
+            self.assertTrue(tab.property("supportsSplit"))
             position = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
             QTest.mouseClick(self.window, Qt.RightButton, Qt.NoModifier, position.toPoint())
             QTest.qWait(40)
 
         navigation = QSignalSpy(self.workbench.itemPaneNavigationRequested)
         open_menu()
-        self.assertTrue(self._item("split-item-synchronized-editor-host-split-item").isVisible())
+        split_menu_item = self._item("split-item-synchronized-editor-host-split-item")
+        self.assertTrue(split_menu_item.isVisible())
         click(self._item("split-item-synchronized-editor-host-split-item"))
         QTest.qWait(40)
 
@@ -1969,10 +2095,12 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.qWait(40)
         self.workbench.setRegionVisible("secondary", True)
         self.workbench.setRegionSize("secondary", 340)
+        self.workbench.setSidebarPosition("right")
+        self.workbench.setPanelAlignment("left")
         descriptor = {
             "id": "wide-view",
             "title": "Wide View",
-            "min_width": 800,
+            "min_width": 360,
             "min_height": 120,
         }
         self.assertTrue(
@@ -1981,7 +2109,8 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.qWait(40)
 
         source_tab = self._item("dock-tab-panel-wide-view")
-        self._drag(source_tab.property("focusItem"), self._item("region-secondary"))
+        secondary_region = self._item("region-secondary")
+        self._drag(source_tab.property("focusItem"), secondary_region)
         self.assertIn("wide-view", self.workbench._layouts["panel"].items)
         self.assertNotIn("wide-view", self.workbench._layouts["secondary"].items)
         feedback = self._item("dock-feedback-label")

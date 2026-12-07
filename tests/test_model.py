@@ -48,6 +48,28 @@ class DockLayoutTests(unittest.TestCase):
         self.assertEqual(self.layout._find_group("main").items, ["search", "explorer"])
         self.layout.validate()
 
+    def test_dock_item_to_split_moves_across_groups_atomically(self):
+        self.layout.split_group("main", "search", "right")
+        split_id = self.layout.dock_item_to_split(
+            "explorer", "right", "new-group", orientation="vertical", before=True
+        )
+
+        self.assertIsNone(self.layout._find_node("main"))
+        self.assertEqual(self.layout._find_group("right").items, ["search"])
+        self.assertEqual(self.layout._find_group("new-group").items, ["explorer"])
+        self.assertIsNotNone(self.layout._find_split(split_id))
+        self.layout.validate()
+
+    def test_failed_dock_item_to_split_leaves_original_tree_unchanged(self):
+        self.layout.split_group("main", "search", "right")
+        self.layout.set_group_locked("right", True)
+        before = self.layout.to_json()
+
+        with self.assertRaises(LayoutError):
+            self.layout.dock_item_to_split("explorer", "right", "new-group")
+
+        self.assertEqual(self.layout.to_json(), before)
+
     def test_locked_groups_reject_incoming_mutations_and_allow_outgoing_moves(self):
         self.layout.split_group("main", "search", "right")
         self.layout.set_group_locked("right", True)

@@ -18,6 +18,7 @@ Item {
     property bool pinned: false
     property bool groupLocked: false
     property bool supportsSplit: false
+    property var allowedTargets: []
     property string splitMode: "none"
     required property var metrics
     required property int index
@@ -37,6 +38,7 @@ Item {
         id: dragHandler
         target: null
         acceptedButtons: Qt.LeftButton
+        cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         onCanceled: root.dragState.cancelDrag()
         onCentroidChanged: {
             if (active) {
@@ -50,6 +52,9 @@ Item {
                     root.region,
                     root.itemId,
                     root.groupId,
+                    root.title,
+                    root.icon,
+                    root.allowedTargets,
                     centroid.scenePosition.x,
                     centroid.scenePosition.y
                 )
@@ -58,18 +63,10 @@ Item {
             if (!root.dragState.active || root.dragState.sourceItemId !== root.itemId)
                 return
             const releasePosition = centroid.scenePosition
-            let sameRegionTarget = null
-            const tabs = root.dragState.tabTargets
-            for (let i = 0; i < tabs.length; ++i) {
-                const candidate = tabs[i]
-                if (!candidate || candidate.region !== root.region || candidate.groupId !== root.groupId || candidate === root)
-                    continue
-                const localPosition = candidate.mapFromItem(null, releasePosition)
-                if (localPosition.x < 0 || localPosition.y < 0 || localPosition.x > candidate.width || localPosition.y > candidate.height)
-                    continue
-                sameRegionTarget = candidate
-                break
-            }
+            const tabTargetInfo = root.dragState.tabAt(releasePosition)
+            const tabTarget = tabTargetInfo ? tabTargetInfo.tab : null
+            const sameRegionTarget = tabTarget && tabTarget.region === root.region &&
+                                     tabTarget.groupId === root.groupId ? tabTarget : null
 
             let targetEditorGroup = null
             let targetOrientation = ""
@@ -121,10 +118,7 @@ Item {
             }
 
             if (sameRegionTarget) {
-                const position = sameRegionTarget.mapFromItem(null, releasePosition)
-                const after = root.region === "sidebar"
-                              ? position.y >= sameRegionTarget.height / 2
-                              : position.x >= sameRegionTarget.width / 2
+                const after = tabTargetInfo.after
                 const dragState = root.dragState
                 dragState.active = false
                 const accepted = workbench.dropRegionGroupItem(
@@ -135,6 +129,84 @@ Item {
                     after
                 )
                 dragState.finishDrop(accepted, "Tab reorder was rejected")
+                return
+            }
+
+            if (tabTarget) {
+                let targetGroup = null
+                for (let i = 0; i < root.groupTargets.length; ++i) {
+                    const candidate = root.groupTargets[i]
+                    if (candidate && candidate.visible &&
+                            candidate.dockRegion === tabTarget.region &&
+                            candidate.dockGroupId === tabTarget.groupId) {
+                        targetGroup = candidate
+                        break
+                    }
+                }
+                if (targetGroup) {
+                    const after = tabTargetInfo.after
+                    const insertionIndex = tabTarget.index + (after ? 1 : 0)
+                    const dragState = root.dragState
+                    dragState.active = false
+                    const accepted = root.region === tabTarget.region
+                        ? workbench.moveRegionItemToGroup(
+                            root.region,
+                            root.groupId,
+                            root.itemId,
+                            tabTarget.groupId,
+                            insertionIndex
+                        )
+                        : workbench.dockItemToGroupAt(
+                            root.region,
+                            root.itemId,
+                            tabTarget.region,
+                            tabTarget.groupId,
+                            insertionIndex,
+                            targetGroup.dockDropWidth,
+                            targetGroup.height
+                        )
+                    dragState.finishDrop(
+                        accepted,
+                        targetGroup.dockGroupLocked
+                            ? "Drop rejected: target group is locked"
+                            : "Drop rejected: the target group is too small or cannot accept this tab"
+                    )
+                    return
+                }
+            }
+
+            if (targetEditorGroup && targetEditorGroup.dockTabStripItem &&
+                    root.dragState.tabStripTailDrop(
+                        targetEditorGroup.dockTabStripItem, releasePosition
+                    )) {
+                const dragState = root.dragState
+                dragState.active = false
+                const accepted = root.region === targetEditorGroup.dockRegion
+                    ? root.groupId === targetEditorGroup.dockGroupId
+                      ? workbench.moveRegionGroupItemToEnd(
+                            root.region, root.groupId, root.itemId
+                        )
+                      : workbench.moveRegionItemToGroup(
+                            root.region,
+                            root.groupId,
+                            root.itemId,
+                            targetEditorGroup.dockGroupId
+                        )
+                    : workbench.dockItemToGroupAt(
+                        root.region,
+                        root.itemId,
+                        targetEditorGroup.dockRegion,
+                        targetEditorGroup.dockGroupId,
+                        -1,
+                        targetEditorGroup.dockDropWidth,
+                        targetEditorGroup.height
+                    )
+                dragState.finishDrop(
+                    accepted,
+                    targetEditorGroup.dockGroupLocked
+                        ? "Drop rejected: target group is locked"
+                        : "Drop rejected: the target group is too small or cannot accept this tab"
+                )
                 return
             }
 

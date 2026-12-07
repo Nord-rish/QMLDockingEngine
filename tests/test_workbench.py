@@ -25,6 +25,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(disabled.panelAreaEnabled)
         self.assertEqual(disabled.outerRegions, [])
         self.assertEqual(disabled.centerRegions, [])
+        self.assertTrue(all(not layout.items for layout in disabled._layouts.values()))
         for region in ("editor", "sidebar", "secondary", "panel"):
             self.assertFalse(disabled.regionEnabled(region))
         self.assertFalse(disabled.canDockItemToGroup(
@@ -87,6 +88,25 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(dependent.leftAreaEnabled)
         self.assertFalse(dependent.rightAreaEnabled)
         self.assertFalse(dependent.panelAreaEnabled)
+
+    def test_workbench_constructor_starts_without_application_items(self):
+        workbench = WorkbenchModel(features=WorkbenchFeatures.all_enabled())
+        self.assertTrue(all(not layout.items for layout in workbench._layouts.values()))
+        self.assertEqual(workbench.tabRows("editor"), [])
+        self.assertTrue(workbench.addRegionGroupItem("editor", "main", "sample", "Sample"))
+        self.assertTrue(workbench.resetLayout())
+        self.assertFalse(workbench._layouts["editor"].items)
+
+    def test_region_tree_exposes_active_item_metadata_for_host_content(self):
+        item = {
+            "id": "host-view",
+            "title": "Host View",
+            "metadata": {"kind": "inventory", "revision": 4},
+        }
+        self.assertTrue(self.workbench.addDockItemFromJson("editor", "main", json.dumps(item)))
+        tree = json.loads(self.workbench.editorTreeJson)
+        self.assertEqual(tree["activeItem"]["id"], "host-view")
+        self.assertEqual(tree["activeItem"]["metadata"], item["metadata"])
 
     def test_regions_start_with_backed_tab_models(self):
         self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 1")
@@ -239,6 +259,32 @@ class WorkbenchModelTests(unittest.TestCase):
         restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertIn("host-view", restored._layouts["editor"].items)
+
+    def test_tab_drop_can_insert_at_a_target_group_index_across_groups_and_regions(self):
+        split_id = self.workbench.splitEditorGroup(
+            "main", "readme", "main", "horizontal", False
+        )
+        self.assertNotEqual(split_id, "")
+        readme_group_id = self.workbench._layouts["editor"]._find_item_group("readme").id
+        self.assertTrue(
+            self.workbench.moveRegionItemToGroup(
+                "editor", "main", "welcome", readme_group_id, 0
+            )
+        )
+        self.assertEqual(
+            self.workbench._layouts["editor"]._find_group(readme_group_id).items,
+            ["welcome", "readme"],
+        )
+
+        self.assertTrue(
+            self.workbench.dockItemToGroupAt(
+                "editor", "readme", "sidebar", "main", 1, 500, 700
+            )
+        )
+        self.assertEqual(
+            self.workbench._layouts["sidebar"]._find_group("main").items,
+            ["explorer", "readme", "search", "source-control"],
+        )
 
     def test_generic_tab_can_be_added_beside_without_replacing_source_group(self):
         before = self.workbench.serializeLayout()

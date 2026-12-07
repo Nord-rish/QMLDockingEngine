@@ -41,6 +41,7 @@ def _reject_json_constant(value: str):
     raise ValueError("non-standard JSON constant: {}".format(value))
 
 
+# Compatibility for snapshots saved by releases that seeded constructor tabs.
 LEGACY_DEFAULT_ITEM_LABELS = {
     "explorer": ("Explorer", "Explorer file tree", "▣", "Sidebar Tab 1"),
     "search": ("Search", "Search results", "⌕", "Sidebar Tab 2"),
@@ -170,7 +171,12 @@ class DockTabListModel(QAbstractListModel):
 
 
 class WorkbenchModel(QObject):
-    """Small Qt adapter that keeps workbench tabs backed by ``DockLayout``."""
+    """Qt adapter for workbench regions backed by ``DockLayout``.
+
+    Construction creates empty region/group containers only. Application views
+    are supplied by the host; the standalone demo's placeholder items live in
+    :func:`qml_docking_engine.demo.create_demo_workbench`.
+    """
 
     sidebarTabsChanged = Signal()
     secondaryTabsChanged = Signal()
@@ -238,28 +244,6 @@ class WorkbenchModel(QObject):
         self._secondary_width = 250.0
         self._panel_height = 210.0
         self._panel_width = 320.0
-        self._add_items("sidebar", [
-            DockItem("explorer", "Sidebar Tab 1", min_width=180),
-            DockItem("search", "Sidebar Tab 2", min_width=180),
-            DockItem(
-                "source-control", "Sidebar Tab 3", min_width=180,
-            ),
-        ])
-        self._add_items("editor", [
-            DockItem(
-                "welcome", "Editor Tab 1", min_width=320, min_height=220,
-            ),
-            DockItem(
-                "readme", "Editor Tab 2", min_width=280, min_height=180,
-            ),
-        ])
-        self._add_items("panel", [
-            DockItem(
-                "terminal", "Panel Tab 1", min_width=180, min_height=100,
-            ),
-            DockItem("output", "Panel Tab 2", min_width=180, min_height=100),
-            DockItem("problems", "Panel Tab 3", min_width=180, min_height=100),
-        ])
         self._workbench_layout = WorkbenchLayout.from_preferences(
             self._layouts,
             self._sidebar_position,
@@ -273,13 +257,7 @@ class WorkbenchModel(QObject):
             region: DockTabListModel(layout, self._group_ids[region], self._hidden_items, self)
             for region, layout in self._layouts.items()
         }
-
-    def _add_items(self, region: str, items: List[DockItem]) -> None:
-        layout = self._layouts[region]
-        for item in items:
-            layout.add_item(item, self._group_ids[region])
-        # Start each region at its first tab rather than the last seeded item.
-        layout.select_item(self._group_ids[region], items[0].id)
+        self._reset_layout_snapshot = None
 
     def _refresh_workbench_layout(self) -> None:
         self._workbench_layout = WorkbenchLayout.from_preferences(
@@ -380,25 +358,36 @@ class WorkbenchModel(QObject):
             minimum_height = content_height + TAB_STRIP_HEIGHT
             visible_items = [item_id for item_id in node.items if item_id not in hidden_items]
             visible_region_count = len(layout.items) - len(hidden_items.intersection(layout.items))
+
+            def item_descriptor(item_id):
+                item = layout.items[item_id]
+                return {
+                    "id": item.id,
+                    "title": item.title,
+                    "icon": item.icon,
+                    "content": item.content,
+                    "metadata": copy.deepcopy(item.metadata),
+                    "minWidth": item.min_width,
+                    "minHeight": item.min_height,
+                    "closeBehavior": item.close_behavior,
+                    "allowedTargets": list(item.allowed_targets),
+                    "actions": copy.deepcopy(item.actions),
+                    "supportsSplit": item.supports_split,
+                    "splitMode": item.split_mode,
+                    "pinned": item.pinned,
+                }
+
             tabs = [
                 json.dumps(
                     {
+                        **item_descriptor(item_id),
                         "itemId": item_id,
-                        "title": layout.items[item_id].title,
-                        "icon": layout.items[item_id].icon,
-                        "content": layout.items[item_id].content,
-                        "closeBehavior": layout.items[item_id].close_behavior,
-                        "allowedTargets": layout.items[item_id].allowed_targets,
-                        "actions": layout.items[item_id].actions,
-                        "supportsSplit": layout.items[item_id].supports_split,
-                        "splitMode": layout.items[item_id].split_mode,
                         "groupLocked": node.locked,
                         "selected": item_id == node.active_item and item_id not in hidden_items,
                         "closable": (
                             layout.items[item_id].close_behavior != "none"
                             and (len(visible_items) > 1 or visible_region_count > 1)
                         ),
-                        "pinned": layout.items[item_id].pinned,
                     },
                     sort_keys=True,
                 )
@@ -420,6 +409,10 @@ class WorkbenchModel(QObject):
                 "activeItemId": (
                     node.active_item
                     if node.active_item and node.active_item not in hidden_items else ""
+                ),
+                "activeItem": (
+                    item_descriptor(node.active_item)
+                    if node.active_item and node.active_item not in hidden_items else None
                 ),
                 "activeSupportsSplit": bool(
                     node.active_item and layout.items[node.active_item].supports_split
@@ -1187,11 +1180,61 @@ class WorkbenchModel(QObject):
         return True
 
     @Slot(str, str, str, result=bool)
+    def moveRegionGroupItemToEnd(self, region: str, group_id: str, item_id: str) -> bool:
+        """Append a tab in its existing group, respecting the pinned prefix."""
+        if region not in self._layouts or not self._region_enabled(region):
+            return False
+        layout = self._layouts[region]
+        try:
+            group = layout._find_group(group_id)
+        except ValueError:
+            return False
+        if item_id not in group.items:
+            return False
+        if group.items[-1] == item_id:
+            return True
+        try:
+            layout.move_item(item_id, group_id)
+        except ValueError:
+            return False
+        self._emit_region_changed(region)
+        return True
+
+    @Slot(str, str, str, result=bool)
+    def moveRegionGroupItemToEnd(self, region: str, group_id: str, item_id: str) -> bool:
+        """Move a tab to the end of its existing group."""
+        if region not in self._layouts or not self._region_enabled(region):
+            return False
+        layout = self._layouts[region]
+        try:
+            group = layout._find_group(group_id)
+        except ValueError:
+            return False
+        if item_id not in group.items:
+            return False
+        if group.items[-1] == item_id:
+            return True
+        try:
+            layout.move_item(item_id, group_id)
+        except ValueError:
+            return False
+        self._emit_region_changed(region)
+        return True
+
+    @Slot(str, str, str, result=bool)
     def moveEditorItemToGroup(self, source_group_id: str, item_id: str, target_group_id: str) -> bool:
         return self.moveRegionItemToGroup("editor", source_group_id, item_id, target_group_id)
 
     @Slot(str, str, str, str, result=bool)
-    def moveRegionItemToGroup(self, region: str, source_group_id: str, item_id: str, target_group_id: str) -> bool:
+    @Slot(str, str, str, str, int, result=bool)
+    def moveRegionItemToGroup(
+        self,
+        region: str,
+        source_group_id: str,
+        item_id: str,
+        target_group_id: str,
+        index: int = -1,
+    ) -> bool:
         if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
@@ -1207,8 +1250,8 @@ class WorkbenchModel(QObject):
         if region not in layout.items[item_id].allowed_targets:
             return False
         try:
-            layout.move_item(item_id, target.id)
-        except ValueError:
+            layout.move_item(item_id, target.id, None if index < 0 else index)
+        except (TypeError, ValueError):
             return False
         self._emit_region_changed(region)
         return True
@@ -1641,6 +1684,54 @@ class WorkbenchModel(QObject):
         target_width: float = 0,
         target_height: float = 0,
     ) -> bool:
+        return self._dock_item_to_group(
+            source_region,
+            item_id,
+            target_region,
+            target_group_id,
+            orientation,
+            before,
+            target_width,
+            target_height,
+            -1,
+        )
+
+    @Slot(str, str, str, str, int, float, float, result=bool)
+    def dockItemToGroupAt(
+        self,
+        source_region: str,
+        item_id: str,
+        target_region: str,
+        target_group_id: str,
+        index: int,
+        target_width: float,
+        target_height: float,
+    ) -> bool:
+        """Move a tab into a target group at the hovered tab insertion point."""
+        return self._dock_item_to_group(
+            source_region,
+            item_id,
+            target_region,
+            target_group_id,
+            "",
+            False,
+            target_width,
+            target_height,
+            index,
+        )
+
+    def _dock_item_to_group(
+        self,
+        source_region: str,
+        item_id: str,
+        target_region: str,
+        target_group_id: str,
+        orientation: str,
+        before: bool,
+        target_width: float,
+        target_height: float,
+        target_index: int,
+    ) -> bool:
         """Move a tab to any workbench group, optionally splitting at an edge."""
         if (
             source_region not in self._layouts
@@ -1661,6 +1752,12 @@ class WorkbenchModel(QObject):
 
         if source_layout is target_layout and source_group is target_group:
             if not orientation:
+                if target_index >= 0:
+                    try:
+                        source_layout.move_item(item_id, target_group.id, target_index)
+                    except (TypeError, ValueError):
+                        return False
+                    self._emit_region_changed(source_region)
                 return True
             if not self._region_group_drop_fits(
                 target_layout, target_group, source_group, source_layout.items[item_id],
@@ -1681,7 +1778,11 @@ class WorkbenchModel(QObject):
         if source_layout is target_layout:
             try:
                 target_id = target_group.id
-                source_layout.move_item(item_id, target_id)
+                source_layout.move_item(
+                    item_id,
+                    target_id,
+                    None if target_index < 0 else target_index,
+                )
                 if orientation:
                     new_group_id = "{}-{}".format(target_region, uuid.uuid4())
                     target_layout.split_group(target_id, item_id, new_group_id, orientation, before)
@@ -1699,7 +1800,11 @@ class WorkbenchModel(QObject):
         source_snapshot = source_layout.to_dict()
         target_snapshot = target_layout.to_dict()
         try:
-            target_layout.add_item(item, target_group_id)
+            target_layout.add_item(
+                item,
+                target_group_id,
+                None if target_index < 0 else target_index,
+            )
             source_layout.remove_item(item_id)
             if orientation:
                 new_group_id = "{}-{}".format(target_region, uuid.uuid4())
@@ -2056,10 +2161,21 @@ class WorkbenchModel(QObject):
 
     @Slot(result=bool)
     def resetLayout(self) -> bool:
-        """Restore the built-in workbench layout without changing persistence scope."""
-        defaults = WorkbenchModel(features=self._features)
-        if not self.restoreLayout(defaults.serializeLayout()):
+        """Restore the host-selected reset snapshot, or the empty layout by default."""
+        snapshot = self._reset_layout_snapshot
+        if snapshot is None:
+            snapshot = WorkbenchModel(features=self._features).serializeLayout()
+        if not self.restoreLayout(snapshot):
             return False
+        return True
+
+    @Slot(str, result=bool)
+    def setResetLayoutSnapshot(self, snapshot: str) -> bool:
+        """Choose the host's reset baseline without persisting it in layout state."""
+        candidate = WorkbenchModel(features=self._features)
+        if not candidate.restoreLayout(snapshot):
+            return False
+        self._reset_layout_snapshot = candidate.serializeLayout()
         return True
 
     @Slot(str, float)

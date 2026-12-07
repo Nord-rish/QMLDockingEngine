@@ -1,6 +1,6 @@
 # QMLDockingEngine
 
-QMLDockingEngine is an AI-developed, single-window docking engine and demo shell
+QMLDockingEngine is an AI-developed docking library and optional workbench shell
 built with Python, PySide6, and Qt Quick/QML. Its purpose is reusable layout,
 docking, and panel-tab behavior—not a code editor, Explorer, Search, Source
 Control, terminal, extension host, or the rest of the VS Code product. Dock
@@ -9,9 +9,16 @@ contents are supplied by the embedding host.
 The engine keeps layout state in a UI-independent Python model. The QML layer
 currently provides:
 
+- `DockLayoutView.qml`, an editor-independent embeddable split/tab view backed by
+  `DockLayoutAdapter`; hosts can supply their own content delegate and window
+  composition.
 - Independently configurable center editor, left, right, and panel regions, plus
   generic dock-item containers. Outer regions require the center editor; all
-  feature flags are off by default, while the demo opts into the full layout.
+  feature flags are off by default, while the explicit demo factory opts into
+  the full layout and seeds placeholder items.
+- `DockingSurface.qml`, an embeddable workbench UI surface that accepts a
+  `WorkbenchModel`, `DockingPresentation`, and optional host content delegate;
+  `DemoWindow.qml` provides the standalone demo chrome.
 - Nested horizontal and vertical splits, resizable panes, per-item minimum
   sizes, and four-way edge docking in each dock region.
 - Tab selection, close, pinned tabs, pointer and keyboard reordering,
@@ -70,6 +77,23 @@ qml-docking-engine
 
 You can also run from the source checkout with `python -m qml_docking_engine`.
 The legacy `python main.py` entry point is kept for convenience.
+
+## Choose an integration path
+
+There are three integration levels, from model-only to a complete workbench:
+
+| Path | Provided by QMLDockingEngine | Host application supplies |
+| --- | --- | --- |
+| Workbench surface | `WorkbenchModel`, `DockingSurface.qml`, and the packaged tab/group and docking interactions. `Main.qml` is a compatibility window; `DemoWindow.qml` is the demo host. | Dock-item definitions, optional real-content delegate, handling for item actions and host-routed events, persistence/storage policy, and surrounding window chrome. |
+| Embeddable `DockLayoutView` | `DockLayout`, its Qt-facing `DockLayoutAdapter`, and a reusable `DockLayoutView.qml` item with split/tab rendering, resizing, and tab docking. | The host's surrounding layout/window, mock or real dock items, a content delegate, and persistence policy. |
+| `DockLayout` core only | UI-independent tree, tab/group mutations, validation, size calculations, and JSON serialization. | A custom Qt adapter/renderer and whichever input and UI policies the host needs. |
+
+`DockingSurface.qml` is the embeddable workbench UI; the workbench constructor
+starts empty and `create_demo_workbench()` supplies placeholder items for the
+demo. It is distinct from the core `DockLayoutView.qml`; the two use different
+model adapters and tree APIs. See [`INTEGRATION.md`](INTEGRATION.md) for the
+exact boundary, defaults, and host responsibilities. The
+[minimal example](examples/README.md) demonstrates the generic core view.
 
 ## Core model
 

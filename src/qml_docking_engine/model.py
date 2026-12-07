@@ -247,6 +247,39 @@ class DockLayout:
         self.validate()
         return split.id
 
+    def dock_item_to_split(
+        self,
+        item_id: str,
+        target_group_id: str,
+        new_group_id: str,
+        orientation: str = "horizontal",
+        before: bool = False,
+    ) -> str:
+        """Move an item into a target group and split it out atomically.
+
+        This is the public operation for a tab dragged from one group onto a
+        split edge in another. If either the move or split is invalid, the
+        layout is restored to its original state and the validation error is
+        re-raised.
+        """
+        if type(before) is not bool:
+            raise LayoutError("split ordering flag must be a boolean")
+        previous_root = copy.deepcopy(self.root)
+        previous_items = copy.deepcopy(self.items)
+        try:
+            self.move_item(item_id, target_group_id)
+            return self.split_group(
+                target_group_id,
+                item_id,
+                new_group_id,
+                orientation=orientation,
+                before=before,
+            )
+        except Exception:
+            self.root = previous_root
+            self.items = previous_items
+            raise
+
     def merge_groups(self, source_group_id: str, target_group_id: str, index: Optional[int] = None) -> None:
         """Append/move all source tabs into target, then remove the source group."""
         source = self._find_group(source_group_id)

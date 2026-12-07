@@ -1,14 +1,15 @@
 import argparse
 import sys
 from importlib.resources import as_file, files
+from pathlib import Path
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
-from .workbench import WorkbenchFeatures, WorkbenchModel
 from .motion import system_prefers_reduced_motion
 from .presentation import DockingPresentation
+from .demo import create_demo_workbench
 
 
 def main() -> int:
@@ -20,7 +21,8 @@ def main() -> int:
     args, qt_args = parser.parse_known_args(sys.argv[1:])
     app = QGuiApplication([sys.argv[0]] + qt_args)
     engine = QQmlApplicationEngine()
-    workbench = WorkbenchModel(features=WorkbenchFeatures.all_enabled())
+    engine.addImportPath(str(Path(__file__).resolve().parent.parent))
+    workbench = create_demo_workbench()
     reduced_motion = (
         system_prefers_reduced_motion()
         if args.reduced_motion is None else args.reduced_motion
@@ -31,7 +33,7 @@ def main() -> int:
     engine.rootContext().setContextProperty("presentation", presentation)
 
     # Keep the extracted resource alive for as long as Qt may need the file.
-    with as_file(files("qml_docking_engine").joinpath("Main.qml")) as qml_file:
+    with as_file(files("qml_docking_engine").joinpath("DemoWindow.qml")) as qml_file:
         engine.load(QUrl.fromLocalFile(str(qml_file)))
 
         if not engine.rootObjects():

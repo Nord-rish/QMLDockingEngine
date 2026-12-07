@@ -39,10 +39,11 @@ def main():
     workbench = full_workbench()
     presentation = DockingPresentation()
     split_id = workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+    main_qml = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
     engine = QQmlApplicationEngine()
+    engine.addImportPath(str(main_qml.parent.parent))
     engine.rootContext().setContextProperty("workbench", workbench)
     engine.rootContext().setContextProperty("presentation", presentation)
-    main_qml = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
     engine.load(QUrl.fromLocalFile(str(main_qml)))
     roots = engine.rootObjects()
     if not roots:

@@ -1,0 +1,3 @@
+module qml_docking_engine
+DockLayoutView 1.0 DockLayoutView.qml
+DockingSurface 1.0 DockingSurface.qml
