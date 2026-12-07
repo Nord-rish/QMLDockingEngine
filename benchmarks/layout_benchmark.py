@@ -6,7 +6,7 @@ import platform
 import time
 
 from qml_docking_engine.model import DockItem, DockLayout
-from qml_docking_engine.workbench import WorkbenchModel
+from qml_docking_engine.workbench import WorkbenchFeatures, WorkbenchModel
 
 
 def _measure(action):
@@ -45,7 +45,7 @@ def run_benchmark(tab_count=500, nested_group_count=48):
     tab_restore_ms, restored_tabs = _measure(lambda: DockLayout.from_json(tab_state))
     tab_minimum_ms, tab_minimum = _measure(tabs.minimum_size)
 
-    workbench = WorkbenchModel()
+    workbench = WorkbenchModel(features=WorkbenchFeatures.all_enabled())
     workbench._layouts["editor"] = tabs
     workbench._tab_models["editor"].set_layout(tabs)
     workbench._workbench_layout.regions["editor"] = tabs
@@ -92,7 +92,7 @@ def run_benchmark(tab_count=500, nested_group_count=48):
 
 
 def _restore_workbench(serialized):
-    workbench = WorkbenchModel()
+    workbench = WorkbenchModel(features=WorkbenchFeatures.all_enabled())
     if not workbench.restoreLayout(serialized):
         raise AssertionError("workbench layout restore failed")
     return workbench

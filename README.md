@@ -9,8 +9,9 @@ contents are supplied by the embedding host.
 The engine keeps layout state in a UI-independent Python model. The QML layer
 currently provides:
 
-- Primary and secondary sidebars, editor groups, a movable/aligned/maximizable
-  panel, and generic dock-item containers.
+- Independently configurable center editor, left, right, and panel regions, plus
+  generic dock-item containers. Outer regions require the center editor; all
+  feature flags are off by default, while the demo opts into the full layout.
 - Nested horizontal and vertical splits, resizable panes, per-item minimum
   sizes, and four-way edge docking in each dock region.
 - Tab selection, close, pinned tabs, pointer and keyboard reordering,
@@ -101,9 +102,13 @@ overflow actions are rendered for the active item; connect to
 
 ```python
 import json
+from qml_docking_engine import WorkbenchFeatures
 from qml_docking_engine.workbench import WorkbenchModel
 
-workbench = WorkbenchModel()
+workbench = WorkbenchModel(features=WorkbenchFeatures(
+    center_editor=True,
+    left_area=True,
+))
 workbench.addDockItemFromJson(
     "sidebar",
     "main",
@@ -123,6 +128,10 @@ workbench.addDockItemFromJson(
     }),
 )
 ```
+
+Enable `right_area` or `panel_area` independently as needed. The center editor
+must be enabled for either side area or the panel to be available. The built-in
+demo uses `WorkbenchFeatures.all_enabled()` explicitly.
 
 Editor items may opt into in-item splitting with `"supports_split": true`.
 `WorkbenchModel.setItemSplitMode` selects `"synchronized"` or `"independent"`

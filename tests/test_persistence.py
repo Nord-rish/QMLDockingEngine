@@ -15,7 +15,11 @@ from qml_docking_engine.persistence import (
     save_layout,
 )
 from qml_docking_engine.presets import LayoutPresetStore
-from qml_docking_engine.workbench import WorkbenchModel
+
+try:
+    from .workbench_test_support import full_workbench
+except ImportError:
+    from workbench_test_support import full_workbench
 
 
 class WorkbenchPersistenceTests(unittest.TestCase):
@@ -25,11 +29,11 @@ class WorkbenchPersistenceTests(unittest.TestCase):
             workspace_a = str(Path(directory) / "workspace-a")
             workspace_b = str(Path(directory) / "workspace-b")
 
-            first = WorkbenchModel()
+            first = full_workbench()
             first.setPanelPosition("left")
-            second = WorkbenchModel()
+            second = full_workbench()
             second.setPanelPosition("right")
-            user_default = WorkbenchModel()
+            user_default = full_workbench()
             user_default.setPanelPosition("top")
 
             save_layout(settings, first.serializeLayout(), workspace_a)
@@ -43,9 +47,9 @@ class WorkbenchPersistenceTests(unittest.TestCase):
             self.assertEqual(load_layout(settings, workspace_b), second.serializeLayout())
             self.assertEqual(load_layout(settings), user_default.serializeLayout())
 
-            restored_a = WorkbenchModel()
-            restored_b = WorkbenchModel()
-            restored_user = WorkbenchModel()
+            restored_a = full_workbench()
+            restored_b = full_workbench()
+            restored_user = full_workbench()
             self.assertTrue(restored_a.restoreLayout(load_layout(settings, workspace_a)))
             self.assertTrue(restored_b.restoreLayout(load_layout(settings, workspace_b)))
             self.assertTrue(restored_user.restoreLayout(load_layout(settings)))
@@ -60,7 +64,7 @@ class WorkbenchPersistenceTests(unittest.TestCase):
             settings.setValue(layout_settings_key(workspace), "not valid json")
             settings.sync()
 
-            workbench = WorkbenchModel()
+            workbench = full_workbench()
             default_state = workbench.serializeLayout()
             self.assertFalse(restore_layout(settings, workbench, workspace))
             self.assertEqual(workbench.serializeLayout(), default_state)
@@ -73,7 +77,7 @@ class WorkbenchPersistenceTests(unittest.TestCase):
             presets_a = LayoutPresetStore(settings, workspace_a)
             presets_b = LayoutPresetStore(settings, workspace_b)
 
-            layout_a = WorkbenchModel()
+            layout_a = full_workbench()
             layout_a.setPanelPosition("left")
             self.assertTrue(presets_a.savePreset("Studio", layout_a.serializeLayout()))
             self.assertFalse(presets_a.savePreset(" studio ", layout_a.serializeLayout()))
@@ -84,7 +88,7 @@ class WorkbenchPersistenceTests(unittest.TestCase):
             self.assertEqual(load_layout(settings, workspace_a), "")
             self.assertNotEqual(preset_settings_key(workspace_a), preset_settings_key(workspace_b))
 
-            restored = WorkbenchModel()
+            restored = full_workbench()
             self.assertTrue(restored.restoreLayout(presets_a.loadPreset("Studio")))
             self.assertEqual(restored.panelPosition, "left")
             self.assertTrue(presets_a.deletePreset("Studio"))

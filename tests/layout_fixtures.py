@@ -1,14 +1,18 @@
 """Deterministic workbench layouts used as serialization regressions."""
 
-from qml_docking_engine.workbench import WorkbenchModel
+
+try:
+    from .workbench_test_support import full_workbench
+except ImportError:
+    from workbench_test_support import full_workbench
 
 
 def default_layout_fixture():
-    return WorkbenchModel().serializeLayout()
+    return full_workbench().serializeLayout()
 
 
 def nested_multi_region_layout_fixture():
-    workbench = WorkbenchModel()
+    workbench = full_workbench()
 
     editor = workbench._layouts["editor"]
     editor.split_group("main", "readme", "editor-readme", "horizontal", False)
@@ -36,7 +40,7 @@ def nested_multi_region_layout_fixture():
 
 
 def restored_layout_fixture():
-    restored = WorkbenchModel()
+    restored = full_workbench()
     if not restored.restoreLayout(nested_multi_region_layout_fixture()):
         raise AssertionError("nested multi-region fixture should restore")
     return restored.serializeLayout()

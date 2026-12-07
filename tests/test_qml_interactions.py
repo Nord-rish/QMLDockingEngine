@@ -35,7 +35,12 @@ from PySide6.QtTest import QSignalSpy, QTest
 
 from qml_docking_engine.model import GroupNode, SplitNode
 from qml_docking_engine.presets import LayoutPresetStore
-from qml_docking_engine.workbench import WorkbenchModel
+from qml_docking_engine.workbench import WorkbenchFeatures, WorkbenchModel
+
+try:
+    from .workbench_test_support import full_workbench
+except ImportError:
+    from workbench_test_support import full_workbench
 
 
 QML_PATH = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
@@ -61,7 +66,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self._settings_directory.cleanup()
 
     def _open_workbench(self, workbench=None, reduced_motion=False):
-        self.workbench = workbench or WorkbenchModel()
+        self.workbench = workbench or full_workbench()
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("workbench", self.workbench)
         self.engine.rootContext().setContextProperty("presets", self.presets)
@@ -101,6 +106,38 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def _item(self, object_name):
         return next(item for item in self._visual_items() if item.objectName() == object_name)
+
+    def test_feature_flags_hide_disabled_regions_and_controls(self):
+        self._close_workbench()
+        disabled = WorkbenchModel()
+        self._open_workbench(disabled)
+        QTest.qWait(40)
+        for object_name in (
+            "toggle-sidebar-button",
+            "toggle-secondary-sidebar-button",
+            "toggle-panel-button",
+            "sidebar-position-control",
+            "panel-position-control",
+            "toggle-panel-maximize-button",
+            "centered-editor-layout-button",
+            "manage-layout-presets-button",
+            "reset-layout-button",
+        ):
+            with self.subTest(control=object_name):
+                self.assertFalse(self._item(object_name).property("visible"))
+        self.assertFalse(any(item.objectName().startswith("region-") for item in self._visual_items()))
+
+        self._close_workbench()
+        left_only = WorkbenchModel(features=WorkbenchFeatures(
+            center_editor=True, left_area=True
+        ))
+        self._open_workbench(left_only)
+        QTest.qWait(40)
+        self.assertTrue(self._item("toggle-sidebar-button").property("visible"))
+        self.assertFalse(self._item("toggle-secondary-sidebar-button").property("visible"))
+        self.assertFalse(self._item("toggle-panel-button").property("visible"))
+        self.assertTrue(self._item("center-split").isVisible())
+        self.assertTrue(self._item("region-sidebar").isVisible())
 
     def test_group_metadata_bindings_do_not_emit_undefined_warnings(self):
         warnings = []
@@ -186,7 +223,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         for region, source_id, target_id, expected in cases:
             with self.subTest(region=region):
                 self._close_workbench()
-                workbench = WorkbenchModel()
+                workbench = full_workbench()
                 if region == "secondary":
                     workbench.setRegionVisible("secondary", True)
                     workbench.setRegionSize("secondary", 340)
@@ -251,7 +288,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(self.workbench.activePanelTitle, "Panel Tab 2")
         self.assertEqual([row["itemId"] for row in self.workbench.tabRows("panel")], ["output"])
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertEqual(restored.tabRows("panel"), self.workbench.tabRows("panel"))
         self.assertEqual(restored.activePanelTitle, "Panel Tab 2")
@@ -466,7 +503,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_secondary_sidebar_visibility_and_cross_region_docking(self):
         self._close_workbench()
-        workbench = WorkbenchModel()
+        workbench = full_workbench()
         workbench.setRegionVisible("secondary", True)
         workbench.setRegionSize("secondary", 340)
         self._open_workbench(workbench)
@@ -1035,14 +1072,14 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertIn("readme", self.workbench._layouts["editor"].items)
 
     def test_restored_floating_group_creates_one_native_window_and_docks_back(self):
-        floating_workbench = WorkbenchModel()
+        floating_workbench = full_workbench()
         floating_workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
         source_group = floating_workbench._layouts["editor"]._find_item_group("readme")
         floating_id = floating_workbench.detachRegionGroup("editor", source_group.id, 100, 120)
         self.assertTrue(floating_id)
         saved = floating_workbench.serializeLayout()
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(saved))
         self._close_workbench()
         self._open_workbench(restored)
@@ -1315,7 +1352,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_primary_sidebar_moves_around_center_opposite_secondary(self):
         self._close_workbench()
-        workbench = WorkbenchModel()
+        workbench = full_workbench()
         workbench.setRegionVisible("secondary", True)
         workbench.setRegionSize("sidebar", 310)
         workbench.setRegionSize("secondary", 340)
@@ -1344,7 +1381,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertLess(x_position("editor"), x_position("secondary"))
         self.assertEqual(workbench.sidebarWidth, 310)
         self.assertEqual(workbench.secondaryWidth, 340)
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(workbench.serializeLayout()))
         self.assertEqual(restored.sidebarPosition, "left")
         self.assertEqual(restored.sidebarWidth, 310)
@@ -1352,7 +1389,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_panel_position_control_reflows_preserving_panel_dimensions(self):
         self._close_workbench()
-        workbench = WorkbenchModel()
+        workbench = full_workbench()
         workbench.setPanelExtent("width", 410)
         workbench.setPanelExtent("height", 260)
         self._open_workbench(workbench)
@@ -1381,7 +1418,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
         activate_position("bottom")
         self.assertLess(region("editor").mapToScene(QPointF(0, 0)).y(), region("panel").mapToScene(QPointF(0, 0)).y())
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(workbench.serializeLayout()))
         self.assertEqual(restored.panelPosition, "bottom")
         self.assertEqual(restored.panelWidth, 410)
@@ -1418,7 +1455,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         for position_name in ("bottom", "top", "left", "right"):
             with self.subTest(position=position_name):
                 self._close_workbench()
-                workbench = WorkbenchModel()
+                workbench = full_workbench()
                 workbench.setPanelExtent("width", 410)
                 workbench.setPanelExtent("height", 260)
                 workbench.setPanelPosition(position_name)
@@ -1462,7 +1499,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_panel_alignment_applies_only_at_bottom(self):
         self._close_workbench()
-        workbench = WorkbenchModel()
+        workbench = full_workbench()
         workbench.setPanelPosition("bottom")
         workbench.setPanelAlignment("center")
         self._open_workbench(workbench)
@@ -1498,7 +1535,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertFalse(alignment_control.isVisible())
         self.assertEqual(content().x(), 0)
         self.assertEqual(content().width(), self._item("panel-group-main").width())
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(workbench.serializeLayout()))
         self.assertEqual(restored.panelPosition, "left")
         self.assertEqual(restored.panelAlignment, "right")
@@ -1545,7 +1582,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         for region, item_id, edge, point, orientation, new_first in cases:
             with self.subTest(region=region, edge=edge):
                 self._close_workbench()
-                workbench = WorkbenchModel()
+                workbench = full_workbench()
                 if region == "sidebar" and orientation == "horizontal":
                     workbench.setRegionSize("sidebar", 400)
                 if region == "panel" and orientation == "vertical":
@@ -1564,7 +1601,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_editor_splitter_stops_at_item_minimums(self):
         self._close_workbench()
-        workbench = WorkbenchModel()
+        workbench = full_workbench()
         workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
         self._open_workbench(workbench)
 
@@ -1720,7 +1757,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
         QTest.qWait(50)
         before = self.workbench.serializeLayout()
-        default = WorkbenchModel().serializeLayout()
+        default = full_workbench().serializeLayout()
 
         reset_button = self._item("reset-layout-button")
         position = reset_button.mapToScene(QPointF(reset_button.width() / 2, reset_button.height() / 2))
@@ -1833,7 +1870,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertAlmostEqual(sum(outer_after), 1.0)
 
         saved = self.workbench.serializeLayout()
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(saved))
         self.assertEqual(restored._layouts["editor"]._find_split(inner_split).sizes, inner_after)
         self.assertEqual(restored._layouts["editor"]._find_split(outer_split).sizes, outer_after)
@@ -1907,7 +1944,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertGreater(abs(panel.width() - panel_width), 15)
         self.assertAlmostEqual(self.workbench.panelWidth, panel.width(), delta=3)
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertAlmostEqual(restored.sidebarWidth, self.workbench.sidebarWidth, delta=0.1)
         self.assertAlmostEqual(restored.secondaryWidth, self.workbench.secondaryWidth, delta=0.1)

@@ -6,6 +6,7 @@ import json
 import math
 import os
 import uuid
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, QObject, Property, Qt, QUrl, Signal, Slot
@@ -15,6 +16,27 @@ from .model import DOCK_TARGETS, DockItem, DockLayout, GroupNode, SplitNode, Wor
 
 WORKBENCH_SCHEMA_VERSION = 15
 TAB_STRIP_HEIGHT = 38.0
+
+
+@dataclass(frozen=True)
+class WorkbenchFeatures:
+    """Host-selected workbench regions; outer areas require the center editor."""
+
+    center_editor: bool = False
+    left_area: bool = False
+    right_area: bool = False
+    panel_area: bool = False
+
+    def __post_init__(self) -> None:
+        if any(type(value) is not bool for value in (
+            self.center_editor, self.left_area, self.right_area, self.panel_area
+        )):
+            raise TypeError("workbench feature flags must be booleans")
+
+    @classmethod
+    def all_enabled(cls) -> "WorkbenchFeatures":
+        """Feature profile used by the demo shell and full-layout tests."""
+        return cls(center_editor=True, left_area=True, right_area=True, panel_area=True)
 
 
 def _reject_json_constant(value: str):
@@ -183,8 +205,15 @@ class WorkbenchModel(QObject):
     panelHeightChanged = Signal()
     panelWidthChanged = Signal()
 
-    def __init__(self, parent: QObject = None) -> None:
+    def __init__(
+        self,
+        parent: QObject = None,
+        features: Optional[WorkbenchFeatures] = None,
+    ) -> None:
         super().__init__(parent)
+        if features is not None and not isinstance(features, WorkbenchFeatures):
+            raise TypeError("features must be a WorkbenchFeatures instance")
+        self._features = features if features is not None else WorkbenchFeatures()
         self._layouts: Dict[str, DockLayout] = {
             "sidebar": DockLayout(),
             "secondary": DockLayout(),
@@ -194,14 +223,20 @@ class WorkbenchModel(QObject):
         self._floating_groups = {}
         self._hidden_items = set()
         self._group_ids = {"sidebar": "main", "secondary": "main", "editor": "main", "panel": "main"}
-        self._visible = {"sidebar": True, "secondary": False, "panel": True}
         self._panel_position = "bottom"
         self._panel_alignment = "center"
         self._panel_maximized = False
         self._centered_editor_layout = False
         self._compact_mode = False
         self._maximized_editor_group_id = ""
-        self._sidebar_position = "left"
+        self._sidebar_position = (
+            "left" if self._features.left_area or not self._features.right_area else "right"
+        )
+        self._visible = {
+            "sidebar": self._region_enabled("sidebar"),
+            "secondary": False,
+            "panel": self._region_enabled("panel"),
+        }
         self._sidebar_width = 250.0
         self._secondary_width = 250.0
         self._panel_height = 210.0
@@ -261,6 +296,8 @@ class WorkbenchModel(QObject):
         )
 
     def _active_title(self, region: str) -> str:
+        if not self._region_enabled(region):
+            return ""
         layout = self._layouts[region]
         group = layout._find_group(self._group_ids[region])
         if group.active_item is None or group.active_item in self._hidden_items:
@@ -464,27 +501,27 @@ class WorkbenchModel(QObject):
 
     @Property(float, notify=sidebarTabsChanged)
     def sidebarMinimumWidth(self) -> float:
-        return self._region_minimum_size("sidebar")[0]
+        return self._region_minimum_size("sidebar")[0] if self._region_enabled("sidebar") else 0
 
     @Property(float, notify=sidebarTabsChanged)
     def sidebarMinimumHeight(self) -> float:
-        return self._region_minimum_size("sidebar")[1]
+        return self._region_minimum_size("sidebar")[1] if self._region_enabled("sidebar") else 0
 
     @Property(float, notify=secondaryTabsChanged)
     def secondaryMinimumWidth(self) -> float:
-        return self._region_minimum_size("secondary")[0]
+        return self._region_minimum_size("secondary")[0] if self._region_enabled("secondary") else 0
 
     @Property(float, notify=secondaryTabsChanged)
     def secondaryMinimumHeight(self) -> float:
-        return self._region_minimum_size("secondary")[1]
+        return self._region_minimum_size("secondary")[1] if self._region_enabled("secondary") else 0
 
     @Property(float, notify=panelTabsChanged)
     def panelMinimumWidth(self) -> float:
-        return self._region_minimum_size("panel")[0]
+        return self._region_minimum_size("panel")[0] if self._region_enabled("panel") else 0
 
     @Property(float, notify=panelTabsChanged)
     def panelMinimumHeight(self) -> float:
-        return self._region_minimum_size("panel")[1]
+        return self._region_minimum_size("panel")[1] if self._region_enabled("panel") else 0
 
     def tabRows(self, region: str) -> List[dict]:
         if region not in self._tab_models:
@@ -493,15 +530,15 @@ class WorkbenchModel(QObject):
 
     @Property(bool, notify=sidebarVisibleChanged)
     def sidebarVisible(self) -> bool:
-        return self._visible["sidebar"]
+        return self._visible["sidebar"] and self._region_enabled("sidebar")
 
     @Property(bool, notify=secondaryVisibleChanged)
     def secondaryVisible(self) -> bool:
-        return self._visible["secondary"]
+        return self._visible["secondary"] and self._region_enabled("secondary")
 
     @Property(bool, notify=panelVisibleChanged)
     def panelVisible(self) -> bool:
-        return self._visible["panel"]
+        return self._visible["panel"] and self._region_enabled("panel")
 
     @Property(float, notify=sidebarWidthChanged)
     def sidebarWidth(self) -> float:
@@ -539,6 +576,39 @@ class WorkbenchModel(QObject):
     def compactMode(self) -> bool:
         return self._compact_mode
 
+    @Property(bool, constant=True)
+    def centerEditorEnabled(self) -> bool:
+        return self._features.center_editor
+
+    @Property(bool, constant=True)
+    def leftAreaEnabled(self) -> bool:
+        return self._features.center_editor and self._features.left_area
+
+    @Property(bool, constant=True)
+    def rightAreaEnabled(self) -> bool:
+        return self._features.center_editor and self._features.right_area
+
+    @Property(bool, constant=True)
+    def panelAreaEnabled(self) -> bool:
+        return self._features.center_editor and self._features.panel_area
+
+    def _region_enabled(self, region: str) -> bool:
+        if not self._features.center_editor:
+            return False
+        if region in ("center", "editor"):
+            return True
+        if region == "panel":
+            return self._features.panel_area
+        if region == "sidebar":
+            return self._features.left_area if self._sidebar_position == "left" else self._features.right_area
+        if region == "secondary":
+            return self._features.right_area if self._sidebar_position == "left" else self._features.left_area
+        return False
+
+    @Slot(str, result=bool)
+    def regionEnabled(self, region: str) -> bool:
+        return self._region_enabled(region)
+
     @Property(str, notify=maximizedEditorGroupChanged)
     def maximizedEditorGroupId(self) -> str:
         return self._maximized_editor_group_id
@@ -566,6 +636,8 @@ class WorkbenchModel(QObject):
     def floatingGroupsJson(self) -> str:
         floating_groups = []
         for floating_id, data in self._floating_groups.items():
+            if not self._region_enabled(data["source_region"]):
+                continue
             layout = data["layout"]
             node_data = self._region_node_data("editor", layout.root, layout)
             floating_groups.append(
@@ -588,11 +660,19 @@ class WorkbenchModel(QObject):
 
     @Property("QStringList", notify=outerLayoutChanged)
     def outerRegions(self) -> List[str]:
-        return list(self._workbench_layout.outer_region_order)
+        return [
+            region for region in self._workbench_layout.outer_region_order
+            if self._region_enabled(region)
+        ]
 
     @Property("QStringList", notify=panelPositionChanged)
     def centerRegions(self) -> List[str]:
-        return self._workbench_layout.center_region_order
+        if not self._features.center_editor:
+            return []
+        return [
+            region for region in self._workbench_layout.center_region_order
+            if self._region_enabled(region)
+        ]
 
     @Property(str, notify=activeSidebarTitleChanged)
     def activeSidebarTitle(self) -> str:
@@ -609,7 +689,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, result=bool)
     def selectItem(self, region: str, item_id: str) -> bool:
         """Select a tab in one of the three initial workbench regions."""
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         if item_id in self._hidden_items:
             self.setItemVisible(region, item_id, True)
@@ -627,7 +707,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, result=bool)
     def closeItem(self, region: str, item_id: str) -> bool:
         """Close a tab, keeping one tab in each initial workbench region."""
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         try:
@@ -651,7 +731,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str, result=bool)
     def selectRegionGroupItem(self, region: str, group_id: str, item_id: str) -> bool:
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         if item_id in self._hidden_items:
             self.setItemVisible(region, item_id, True)
@@ -671,7 +751,8 @@ class WorkbenchModel(QObject):
     @Slot(str, str, str, str, result=bool)
     def addRegionGroupItem(self, region: str, group_id: str, item_id: str, title: str) -> bool:
         """Add a new tab to a selected group, generating an ID when omitted."""
-        if region not in self._layouts or not isinstance(title, str) or not title.strip():
+        if (region not in self._layouts or not self._region_enabled(region)
+                or not isinstance(title, str) or not title.strip()):
             return False
         layout = self._layouts[region]
         try:
@@ -701,7 +782,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, str, result=bool)
     def addDockItemFromJson(self, region: str, group_id: str, serialized_item: str) -> bool:
         """Register a data-driven dock item descriptor in a selected group."""
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         try:
             data = json.loads(serialized_item, parse_constant=_reject_json_constant)
@@ -736,7 +817,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str, result=bool)
     def triggerItemAction(self, region: str, item_id: str, action_id: str) -> bool:
-        if region not in self._layouts or item_id in self._hidden_items:
+        if region not in self._layouts or not self._region_enabled(region) or item_id in self._hidden_items:
             return False
         try:
             group = self._layouts[region]._find_item_group(item_id)
@@ -751,7 +832,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str, str, result=bool)
     def setItemSplitMode(self, region: str, group_id: str, item_id: str, mode: str) -> bool:
-        if region != "editor" or mode not in ("none", "synchronized", "independent"):
+        if not self.centerEditorEnabled or region != "editor" or mode not in ("none", "synchronized", "independent"):
             return False
         layout = self._layouts[region]
         try:
@@ -775,7 +856,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, int, str, result=bool)
     def navigateItemPane(self, region: str, item_id: str, pane_index: int, direction: str) -> bool:
-        if region != "editor" or type(pane_index) is not int or pane_index not in (0, 1):
+        if not self.centerEditorEnabled or region != "editor" or type(pane_index) is not int or pane_index not in (0, 1):
             return False
         if direction not in ("up", "down", "left", "right", "page-up", "page-down"):
             return False
@@ -807,7 +888,7 @@ class WorkbenchModel(QObject):
         target_height: float = 0,
     ) -> bool:
         """Open a local file URL as a dock item in the region/group receiving it."""
-        if region not in self._layouts or not isinstance(file_url, str):
+        if region not in self._layouts or not self._region_enabled(region) or not isinstance(file_url, str):
             return False
         try:
             url = QUrl(file_url)
@@ -881,7 +962,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, bool, result=bool)
     def setItemVisible(self, region: str, item_id: str, visible: bool) -> bool:
         """Hide/show a dock item without removing it from its group or identity."""
-        if region not in self._layouts or type(visible) is not bool:
+        if region not in self._layouts or not self._region_enabled(region) or type(visible) is not bool:
             return False
         layout = self._layouts[region]
         try:
@@ -929,6 +1010,7 @@ class WorkbenchModel(QObject):
         """Add a generic dock item in a neighboring editor group."""
         if (
             region != "editor"
+            or not self.centerEditorEnabled
             or not isinstance(title, str)
             or not title.strip()
             or orientation not in ("horizontal", "vertical")
@@ -986,7 +1068,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str, result=bool)
     def closeRegionGroupItem(self, region: str, group_id: str, item_id: str) -> bool:
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         try:
@@ -1009,7 +1091,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, str, result=bool)
     def closeOtherRegionGroupItems(self, region: str, group_id: str, item_id: str) -> bool:
         """Close other unpinned tabs in a group, keeping the requested tab active."""
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         try:
@@ -1038,7 +1120,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, str, result=bool)
     def closeRegionGroup(self, region: str, group_id: str, item_id: str) -> bool:
         """Close a group's unpinned tabs while preserving pins and the region's last tab."""
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         try:
@@ -1079,7 +1161,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, result=bool)
     def resetRegionGroupLocation(self, region: str, group_id: str) -> bool:
         """Merge a split group back into its region's base group."""
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         target_group_id = self._group_ids[region]
@@ -1103,7 +1185,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, result=bool)
     def equalizeRegionGroup(self, region: str, group_id: str) -> bool:
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
 
@@ -1134,7 +1216,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, bool, result=bool)
     def setRegionGroupLocked(self, region: str, group_id: str, locked: bool) -> bool:
-        if region not in self._layouts or type(locked) is not bool:
+        if region not in self._layouts or not self._region_enabled(region) or type(locked) is not bool:
             return False
         layout = self._layouts[region]
         try:
@@ -1146,7 +1228,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str, bool, result=bool)
     def setItemPinned(self, region: str, group_id: str, item_id: str, pinned: bool) -> bool:
-        if region != "editor":
+        if region != "editor" or not self.centerEditorEnabled:
             return False
         try:
             layout = self._layouts[region]
@@ -1164,7 +1246,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str, int, result=bool)
     def moveRegionGroupItem(self, region: str, group_id: str, item_id: str, index: int) -> bool:
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         try:
@@ -1185,7 +1267,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str, str, result=bool)
     def moveRegionItemToGroup(self, region: str, source_group_id: str, item_id: str, target_group_id: str) -> bool:
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         if source_group_id == target_group_id:
@@ -1208,7 +1290,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str, result=str)
     def neighboringGroup(self, region: str, group_id: str, direction: str) -> str:
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return ""
         try:
             return self._layouts[region].neighboring_group(group_id, direction) or ""
@@ -1229,6 +1311,8 @@ class WorkbenchModel(QObject):
         if (
             source_region not in self._layouts
             or target_region not in self._layouts
+            or not self._region_enabled(source_region)
+            or not self._region_enabled(target_region)
             or source_region == target_region
         ):
             return False
@@ -1325,6 +1409,7 @@ class WorkbenchModel(QObject):
     def detachRegionGroup(self, region: str, group_id: str, x: float, y: float) -> str:
         if (
             region not in self._layouts
+            or not self._region_enabled(region)
             or isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x)
             or isinstance(y, bool) or not isinstance(y, (int, float)) or not math.isfinite(y)
         ):
@@ -1371,7 +1456,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, result=bool)
     def selectFloatingItem(self, floating_id: str, item_id: str) -> bool:
         data = self._floating_groups.get(floating_id)
-        if data is None:
+        if data is None or not self._region_enabled(data["source_region"]):
             return False
         layout = data["layout"]
         try:
@@ -1394,7 +1479,7 @@ class WorkbenchModel(QObject):
         target_width: float = 0,
         target_height: float = 0,
     ) -> bool:
-        if target_region not in self._layouts:
+        if target_region not in self._layouts or not self._region_enabled(target_region):
             return False
         floating = self._floating_groups.get(floating_id)
         if floating is None:
@@ -1473,7 +1558,7 @@ class WorkbenchModel(QObject):
     @Slot(str, float, float, float, float)
     def setFloatingGroupBounds(self, floating_id: str, x: float, y: float, width: float, height: float) -> None:
         data = self._floating_groups.get(floating_id)
-        if data is None:
+        if data is None or not self._region_enabled(data["source_region"]):
             return
         values = (x, y, width, height)
         if any(
@@ -1507,7 +1592,7 @@ class WorkbenchModel(QObject):
         orientation: str,
         before: bool,
     ) -> str:
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return ""
         layout = self._layouts[region]
         if orientation not in ("horizontal", "vertical"):
@@ -1537,7 +1622,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str)
     def setRegionSplitSizes(self, region: str, split_id: str, serialized_sizes: str) -> None:
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return
         try:
             payload = json.loads(serialized_sizes)
@@ -1562,6 +1647,8 @@ class WorkbenchModel(QObject):
         if (
             source_region not in self._layouts
             or target_region not in self._layouts
+            or not self._region_enabled(source_region)
+            or not self._region_enabled(target_region)
             or orientation not in ("", "horizontal", "vertical")
         ):
             return False
@@ -1630,7 +1717,12 @@ class WorkbenchModel(QObject):
         target_height: float = 0,
     ) -> bool:
         """Move a tab to any workbench group, optionally splitting at an edge."""
-        if source_region not in self._layouts or target_region not in self._layouts:
+        if (
+            source_region not in self._layouts
+            or target_region not in self._layouts
+            or not self._region_enabled(source_region)
+            or not self._region_enabled(target_region)
+        ):
             return False
         if orientation not in ("", "horizontal", "vertical"):
             return False
@@ -1705,7 +1797,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, int, result=bool)
     def moveItem(self, region: str, item_id: str, index: int) -> bool:
         """Reorder a tab within its workbench region."""
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         group_id = self._group_ids[region]
@@ -1724,7 +1816,7 @@ class WorkbenchModel(QObject):
     @Slot(str, str, str, bool, result=bool)
     def dropItem(self, region: str, item_id: str, target_id: str, after: bool) -> bool:
         """Place a dragged tab before or after another tab in the same region."""
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         group = layout._find_group(self._group_ids[region])
@@ -1744,7 +1836,7 @@ class WorkbenchModel(QObject):
 
     @Slot(str, str, str, str, bool, result=bool)
     def dropRegionGroupItem(self, region: str, group_id: str, item_id: str, target_id: str, after: bool) -> bool:
-        if region not in self._layouts:
+        if region not in self._layouts or not self._region_enabled(region):
             return False
         layout = self._layouts[region]
         try:
@@ -1776,7 +1868,12 @@ class WorkbenchModel(QObject):
         target_height: float = 0,
     ) -> bool:
         """Move a tab to the end of another workbench region's tab group."""
-        if source_region not in self._layouts or target_region not in self._layouts:
+        if (
+            source_region not in self._layouts
+            or target_region not in self._layouts
+            or not self._region_enabled(source_region)
+            or not self._region_enabled(target_region)
+        ):
             return False
         if source_region == target_region:
             return False
@@ -1906,7 +2003,11 @@ class WorkbenchModel(QObject):
 
     @Slot(str, bool)
     def setRegionVisible(self, region: str, visible: bool) -> None:
-        if region not in self._visible or self._visible[region] == visible:
+        if (
+            region not in self._visible
+            or not self._region_enabled(region)
+            or self._visible[region] == visible
+        ):
             return
         self._visible[region] = visible
         if region == "panel" and not visible and self._panel_maximized:
@@ -1921,7 +2022,12 @@ class WorkbenchModel(QObject):
 
     @Slot(str)
     def setSidebarPosition(self, position: str) -> None:
-        if position not in ("left", "right") or position == self._sidebar_position:
+        if (
+            not self._features.center_editor
+            or position not in ("left", "right")
+            or not (self._features.left_area if position == "left" else self._features.right_area)
+            or position == self._sidebar_position
+        ):
             return
         self._sidebar_position = position
         self._refresh_workbench_layout()
@@ -1930,7 +2036,12 @@ class WorkbenchModel(QObject):
 
     @Slot(str, float)
     def setRegionSize(self, region: str, size: float) -> None:
-        if isinstance(size, bool) or not isinstance(size, (int, float)) or not math.isfinite(size):
+        if (
+            not self._region_enabled(region)
+            or isinstance(size, bool)
+            or not isinstance(size, (int, float))
+            or not math.isfinite(size)
+        ):
             return
         changed = False
         if region == "sidebar" and size >= max(120, self.sidebarMinimumWidth) and self._sidebar_width != size:
@@ -1951,7 +2062,11 @@ class WorkbenchModel(QObject):
 
     @Slot(str)
     def setPanelPosition(self, position: str) -> None:
-        if position not in ("bottom", "top", "left", "right") or position == self._panel_position:
+        if (
+            not self.panelAreaEnabled
+            or position not in ("bottom", "top", "left", "right")
+            or position == self._panel_position
+        ):
             return
         self._panel_position = position
         if position in ("left", "right") and self._panel_width < max(120, self.panelMinimumWidth):
@@ -1966,7 +2081,11 @@ class WorkbenchModel(QObject):
 
     @Slot(str)
     def setPanelAlignment(self, alignment: str) -> None:
-        if alignment not in ("center", "justify", "left", "right") or alignment == self._panel_alignment:
+        if (
+            not self.panelAreaEnabled
+            or alignment not in ("center", "justify", "left", "right")
+            or alignment == self._panel_alignment
+        ):
             return
         self._panel_alignment = alignment
         self.panelAlignmentChanged.emit()
@@ -1974,7 +2093,7 @@ class WorkbenchModel(QObject):
     @Slot(bool)
     def setPanelMaximized(self, maximized: bool) -> None:
         maximized = bool(maximized)
-        if maximized and not self._visible["panel"]:
+        if not self.panelAreaEnabled or (maximized and not self._visible["panel"]):
             return
         if self._panel_maximized == maximized:
             return
@@ -1984,6 +2103,8 @@ class WorkbenchModel(QObject):
     @Slot(bool)
     def setCenteredEditorLayout(self, enabled: bool) -> None:
         enabled = bool(enabled)
+        if not self.centerEditorEnabled:
+            return
         if self._centered_editor_layout == enabled:
             return
         self._centered_editor_layout = enabled
@@ -1999,6 +2120,8 @@ class WorkbenchModel(QObject):
 
     @Slot(str, result=bool)
     def toggleEditorGroupMaximized(self, group_id: str) -> bool:
+        if not self.centerEditorEnabled:
+            return False
         if self._maximized_editor_group_id == group_id:
             self._maximized_editor_group_id = ""
             self.maximizedEditorGroupChanged.emit()
@@ -2017,14 +2140,19 @@ class WorkbenchModel(QObject):
     @Slot(result=bool)
     def resetLayout(self) -> bool:
         """Restore the built-in workbench layout without changing persistence scope."""
-        defaults = WorkbenchModel()
+        defaults = WorkbenchModel(features=self._features)
         if not self.restoreLayout(defaults.serializeLayout()):
             return False
         return True
 
     @Slot(str, float)
     def setPanelExtent(self, dimension: str, size: float) -> None:
-        if isinstance(size, bool) or not isinstance(size, (int, float)) or not math.isfinite(size):
+        if (
+            not self.panelAreaEnabled
+            or isinstance(size, bool)
+            or not isinstance(size, (int, float))
+            or not math.isfinite(size)
+        ):
             return
         changed = False
         if dimension == "width" and size >= max(120, self.panelMinimumWidth) and self._panel_width != size:
@@ -2286,6 +2414,21 @@ class WorkbenchModel(QObject):
                     return False
         except (KeyError, TypeError, ValueError, OverflowError):
             return False
+
+        effective_sidebar_position = sidebar_position
+        if self._features.center_editor and self._features.left_area != self._features.right_area:
+            effective_sidebar_position = "left" if self._features.left_area else "right"
+        if effective_sidebar_position != sidebar_position:
+            sidebar_position = effective_sidebar_position
+            workbench_layout = WorkbenchLayout.from_preferences(
+                layouts,
+                sidebar_position,
+                panel_position,
+                sidebar_width,
+                secondary_width,
+                panel_width,
+                panel_height,
+            )
 
         self._layouts = layouts
         self._workbench_layout = workbench_layout

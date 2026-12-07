@@ -7,7 +7,7 @@ from PySide6.QtCore import QSettings, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
-from .workbench import WorkbenchModel
+from .workbench import WorkbenchFeatures, WorkbenchModel
 from .persistence import restore_layout, save_layout as save_workbench_layout
 from .presets import LayoutPresetStore
 from .motion import system_prefers_reduced_motion
@@ -29,7 +29,7 @@ def main() -> int:
     app.setOrganizationName("QMLDockingEngine")
     app.setApplicationName("QMLDockingEngine")
     engine = QQmlApplicationEngine()
-    workbench = WorkbenchModel()
+    workbench = WorkbenchModel(features=WorkbenchFeatures.all_enabled())
     settings = QSettings()
     restore_layout(settings, workbench, args.workspace)
     presets = LayoutPresetStore(settings, args.workspace)

@@ -13,6 +13,7 @@ from .model import (
     WorkbenchRegionNode,
     WorkbenchSplitNode,
 )
+from .workbench import WorkbenchFeatures
 
 __all__ = [
     "DockItem",
@@ -25,5 +26,6 @@ __all__ = [
     "WorkbenchLayout",
     "WorkbenchRegionNode",
     "WorkbenchSplitNode",
+    "WorkbenchFeatures",
     "main",
 ]

@@ -16,7 +16,11 @@ except ImportError:
         restored_layout_fixture,
     )
 from qml_docking_engine.model import SplitNode
-from qml_docking_engine.workbench import WorkbenchModel
+
+try:
+    from .workbench_test_support import full_workbench
+except ImportError:
+    from workbench_test_support import full_workbench
 
 
 class WorkbenchLayoutFixtureTests(unittest.TestCase):
@@ -30,7 +34,7 @@ class WorkbenchLayoutFixtureTests(unittest.TestCase):
             with self.subTest(fixture=name):
                 serialized = build_fixture()
                 expected = json.loads(serialized)
-                workbench = WorkbenchModel()
+                workbench = full_workbench()
 
                 self.assertTrue(workbench.restoreLayout(serialized))
                 workbench._workbench_layout.validate()
@@ -50,7 +54,7 @@ class WorkbenchLayoutFixtureTests(unittest.TestCase):
         )
 
     def test_nested_fixture_covers_region_splits_and_secondary_sidebar(self):
-        workbench = WorkbenchModel()
+        workbench = full_workbench()
         self.assertTrue(workbench.restoreLayout(nested_multi_region_layout_fixture()))
 
         self.assertIsInstance(workbench._layouts["editor"].root, SplitNode)

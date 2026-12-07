@@ -13,7 +13,11 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
-from qml_docking_engine.workbench import WorkbenchModel
+
+try:
+    from .workbench_test_support import full_workbench
+except ImportError:
+    from workbench_test_support import full_workbench
 
 
 def find_item(root, object_name):
@@ -31,7 +35,7 @@ def find_item(root, object_name):
 
 def main():
     app = QGuiApplication(sys.argv[:1])
-    workbench = WorkbenchModel()
+    workbench = full_workbench()
     split_id = workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("workbench", workbench)

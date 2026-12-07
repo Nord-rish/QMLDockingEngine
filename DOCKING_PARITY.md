@@ -8,10 +8,12 @@ makes no claim of API or binary compatibility.
 **Source baseline checked:** `microsoft/vscode` `main`, 2026-12-06  
 **Current implementation:** a UI-independent Python core model supports
 validated recursive split/tab trees, constrained resize and docking operations,
-and versioned persistence. The Qt Quick shell composes generic editor, sidebar,
-and panel containers with tab selection/reorder/close, cross-region docking,
-keyboard and pointer operations, panel placement/alignment/maximize, and
-workspace-scoped QSettings persistence.
+and versioned persistence. The Qt Quick shell composes host-selected editor,
+left, right, and panel containers with tab selection/reorder/close,
+cross-region docking, keyboard and pointer operations, panel
+placement/alignment/maximize, and workspace-scoped QSettings persistence.
+`WorkbenchFeatures` defaults each region flag off; outer regions require the
+center editor, and the demo opts into all four explicitly.
 
 ## Scope
 
@@ -75,9 +77,9 @@ parity.
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Primary side bar region | Host generic dock items beside the editor; hide/show without losing layout state. | Done | Region placement, visibility, tab hosting, sizing, splits, and cross-region docking are engine behavior; view content belongs to the host. |
-| P0 | Editor area | Provide the central region for one or more editor groups. | Done | Recursive editor groups, edge splits, tab groups, keyboard/pointer operations, and persisted dimensions are implemented; editor content is host-provided. |
-| P0 | Bottom panel | Provide a resizable panel region that hosts generic dock tabs or groups. | Done | Panel tabs use the same dock-item lifecycle and persist through position, alignment, maximize, hide/restore, and group operations; terminal/output content is out of scope. |
+| P0 | Primary side bar region | Host generic dock items beside the editor; hide/show without losing layout state. | Done | Region placement, visibility, tab hosting, sizing, splits, and cross-region docking are engine behavior; the left/right feature flags independently control availability. |
+| P0 | Editor area | Provide the central region for one or more editor groups. | Done | Recursive editor groups, edge splits, tab groups, keyboard/pointer operations, and persisted dimensions are implemented; availability is opt-in and editor content is host-provided. |
+| P0 | Bottom panel | Provide a resizable panel region that hosts generic dock tabs or groups. | Done | The panel feature is independent but requires the center editor. Tabs use the generic dock-item lifecycle and persist through position, alignment, maximize, hide/restore, and group operations; terminal/output content is out of scope. |
 | P1 | Secondary side bar | Show a second side region opposite the primary side bar and host dock items independently. | Done | The opposite side pane has independent visibility/size, generic dock-item tabs, recursive split groups, hide/restore, cross-region group moves, and schema-backed persistence. Model/QML tests cover the lifecycle. |
 | P0 | Region visibility controls | Toggle primary side bar, secondary side bar, and panel independently; hidden regions restore their prior contents and sizes. | Done | Hiding and restoring regions preserves nested groups, active tabs, tree state, and sizes across serialization; model and headless QML tests cover the lifecycle. |
 | P1 | Panel position | Move the panel region to bottom, top, left, or right. | Done | The QML position selector reflows all four placements while retaining width/height and dock-tree state; integration tests drive the control and round-trip the dimensions. |

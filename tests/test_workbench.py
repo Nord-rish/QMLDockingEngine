@@ -7,12 +7,88 @@ from PySide6.QtCore import QUrl
 from PySide6.QtTest import QSignalSpy
 
 from qml_docking_engine.model import DockItem, GroupNode, SplitNode
-from qml_docking_engine.workbench import WorkbenchModel
+from qml_docking_engine.workbench import WorkbenchFeatures, WorkbenchModel
+
+try:
+    from .workbench_test_support import full_workbench
+except ImportError:
+    from workbench_test_support import full_workbench
 
 
 class WorkbenchModelTests(unittest.TestCase):
     def setUp(self):
-        self.workbench = WorkbenchModel()
+        self.workbench = full_workbench()
+
+    def test_center_left_right_and_panel_features_are_independent(self):
+        disabled = WorkbenchModel()
+        self.assertFalse(disabled.centerEditorEnabled)
+        self.assertFalse(disabled.leftAreaEnabled)
+        self.assertFalse(disabled.rightAreaEnabled)
+        self.assertFalse(disabled.panelAreaEnabled)
+        self.assertEqual(disabled.outerRegions, [])
+        self.assertEqual(disabled.centerRegions, [])
+        for region in ("editor", "sidebar", "secondary", "panel"):
+            self.assertFalse(disabled.regionEnabled(region))
+        self.assertFalse(disabled.canDockItemToGroup(
+            "editor", "welcome", "sidebar", "main", "", 600, 500
+        ))
+        self.assertEqual(
+            disabled.splitRegionGroup("sidebar", "main", "explorer", "main", "horizontal", False),
+            "",
+        )
+        self.assertFalse(disabled.moveItem("sidebar", "explorer", 1))
+        self.assertFalse(disabled.dockItemToGroup(
+            "editor", "welcome", "panel", "main", "", False, 600, 500
+        ))
+
+        center_only = WorkbenchModel(features=WorkbenchFeatures(center_editor=True))
+        self.assertTrue(center_only.centerEditorEnabled)
+        self.assertTrue(center_only.regionEnabled("editor"))
+        self.assertFalse(center_only.regionEnabled("sidebar"))
+        self.assertFalse(center_only.regionEnabled("secondary"))
+        self.assertFalse(center_only.regionEnabled("panel"))
+        self.assertFalse(center_only.addRegionGroupItem("sidebar", "main", "x", "X"))
+        center_only.setRegionVisible("panel", True)
+        self.assertFalse(center_only.panelVisible)
+
+        left_and_panel = WorkbenchModel(features=WorkbenchFeatures(
+            center_editor=True, left_area=True, panel_area=True
+        ))
+        self.assertTrue(left_and_panel.leftAreaEnabled)
+        self.assertFalse(left_and_panel.rightAreaEnabled)
+        self.assertTrue(left_and_panel.panelAreaEnabled)
+        self.assertTrue(left_and_panel.regionEnabled("sidebar"))
+        self.assertFalse(left_and_panel.regionEnabled("secondary"))
+        self.assertTrue(left_and_panel.regionEnabled("panel"))
+        self.assertFalse(left_and_panel.addRegionGroupItem("secondary", "main", "x", "X"))
+        self.assertTrue(left_and_panel.addRegionGroupItem("panel", "main", "panel-extra", "Extra"))
+
+        right_only = WorkbenchModel(features=WorkbenchFeatures(
+            center_editor=True, right_area=True
+        ))
+        self.assertEqual(right_only.sidebarPosition, "right")
+        self.assertFalse(right_only.leftAreaEnabled)
+        self.assertTrue(right_only.rightAreaEnabled)
+        self.assertTrue(right_only.regionEnabled("sidebar"))
+        self.assertFalse(right_only.regionEnabled("secondary"))
+        right_only.setSidebarPosition("left")
+        self.assertEqual(right_only.sidebarPosition, "right")
+
+        restored_right_only = WorkbenchModel(features=WorkbenchFeatures(
+            center_editor=True, right_area=True
+        ))
+        self.assertTrue(restored_right_only.restoreLayout(full_workbench().serializeLayout()))
+        self.assertEqual(restored_right_only.sidebarPosition, "right")
+        self.assertTrue(restored_right_only.regionEnabled("sidebar"))
+        self.assertEqual(restored_right_only.outerRegions, ["center", "sidebar"])
+
+        dependent = WorkbenchModel(features=WorkbenchFeatures(
+            center_editor=False, left_area=True, right_area=True, panel_area=True
+        ))
+        self.assertFalse(dependent.centerEditorEnabled)
+        self.assertFalse(dependent.leftAreaEnabled)
+        self.assertFalse(dependent.rightAreaEnabled)
+        self.assertFalse(dependent.panelAreaEnabled)
 
     def test_regions_start_with_backed_tab_models(self):
         self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 1")
@@ -63,7 +139,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(self.workbench.activeEditorTitle, "Editor Tab 1")
         self.assertFalse(self.workbench.closeRegionGroup("editor", "main", "welcome"))
 
-        unpinned = WorkbenchModel()
+        unpinned = full_workbench()
         self.assertTrue(unpinned.closeRegionGroup("editor", "main", "readme"))
         self.assertEqual([tab["itemId"] for tab in unpinned.tabRows("editor")], ["readme"])
         self.assertFalse(unpinned.closeRegionGroup("editor", "main", "missing"))
@@ -111,7 +187,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(self.workbench.selectRegionGroupItem("sidebar", "main", first["itemId"]))
         self.assertEqual(self.workbench.activeSidebarTitle, "New Tab")
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertEqual(restored.tabRows("sidebar"), self.workbench.tabRows("sidebar"))
 
@@ -132,7 +208,7 @@ class WorkbenchModelTests(unittest.TestCase):
             {"search", "wide-view"},
         )
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertEqual(
             {row["itemId"] for row in json.loads(restored.hiddenViewsJson)},
@@ -162,7 +238,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(self.workbench._layouts["editor"].items["host-view"].content,
                          "Provided by the embedding application")
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertIn("host-view", restored._layouts["editor"].items)
 
@@ -205,7 +281,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(layout._find_item_group(notes_ids[1]).active_item, notes_ids[1])
         self.assertEqual(layout._find_group("main").items, ["welcome", "readme"])
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         for item_id in notes_ids:
             self.assertEqual(restored._layouts["editor"]._find_item_group(item_id).items, [item_id])
@@ -249,7 +325,7 @@ class WorkbenchModelTests(unittest.TestCase):
             locked_group.id,
         )
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertTrue(restored._layouts["editor"]._find_group(locked_group.id).locked)
         self.assertTrue(restored.moveRegionItemToGroup("editor", locked_group.id, "readme", "main"))
@@ -279,13 +355,13 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(self.workbench.navigateItemPane("editor", "host-split-item", 2, "up"))
         self.assertFalse(self.workbench.setItemSplitMode("editor", "main", "host-split-item", "invalid"))
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertTrue(restored._layouts["editor"].items["host-split-item"].supports_split)
         self.assertEqual(restored._layouts["editor"].items["host-split-item"].split_mode, "independent")
 
     def test_floating_group_detach_redock_and_persist_round_trip(self):
-        protected = WorkbenchModel()
+        protected = full_workbench()
         protected_before = protected.serializeLayout()
         self.assertEqual(protected.detachRegionGroup("editor", "main", 50, 60), "")
         self.assertEqual(protected.serializeLayout(), protected_before)
@@ -312,7 +388,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(self.workbench.selectFloatingItem(floating_id, notes_id))
         self.workbench.setFloatingGroupBounds(floating_id, 620, 180, 800, 560)
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         saved = self.workbench.serializeLayout()
         self.assertTrue(restored.restoreLayout(saved))
         restored_float = json.loads(restored.floatingGroupsJson)[0]
@@ -353,7 +429,7 @@ class WorkbenchModelTests(unittest.TestCase):
 
         for region_layout in legacy["regions"].values():
             downgrade_region(region_layout)
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(legacy)))
         self.assertFalse(restored._layouts["editor"]._find_group(target_group.id).locked)
         self.assertEqual(json.loads(restored.serializeLayout())["version"], 15)
@@ -362,7 +438,7 @@ class WorkbenchModelTests(unittest.TestCase):
         legacy = json.loads(self.workbench.serializeLayout())
         legacy["version"] = 12
         legacy.pop("floating_groups")
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(legacy)))
         self.assertEqual(json.loads(restored.floatingGroupsJson), [])
         self.assertEqual(json.loads(restored.serializeLayout())["version"], 15)
@@ -490,7 +566,7 @@ class WorkbenchModelTests(unittest.TestCase):
             self.assertTrue(self.workbench.openDroppedFile("sidebar", "main", file_url, 500, 300))
             self.assertNotIn(file_id, self.workbench._layouts["editor"].items)
             self.assertEqual(self.workbench._layouts["sidebar"].items[file_id].metadata["path"], str(path))
-            restored = WorkbenchModel()
+            restored = full_workbench()
             self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
             self.assertEqual(restored._layouts["sidebar"].items[file_id].metadata["path"], str(path))
 
@@ -510,7 +586,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(self.workbench.moveItemToRegion("sidebar", "missing", "editor"))
         self.assertFalse(self.workbench.moveItemToRegion("panel", "terminal", "panel"))
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertEqual(restored.tabRows("panel"), self.workbench.tabRows("panel"))
 
@@ -572,7 +648,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(moved_group.active_item, "search")
         self.assertFalse(self.workbench.moveRegionGroupToRegion("panel", moved_group.id, "panel"))
 
-        protected = WorkbenchModel()
+        protected = full_workbench()
         before = protected.serializeLayout()
         self.assertFalse(protected.moveRegionGroupToRegion("editor", "main", "panel"))
         self.assertFalse(protected.moveRegionGroupToRegion("missing", "main", "panel"))
@@ -614,7 +690,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(self.workbench.equalizeRegionGroup("editor", readme_group.id))
         self.assertEqual(self.workbench._layouts["editor"]._find_split(split_id).sizes, [0.5, 0.5])
         self.assertFalse(self.workbench.equalizeRegionGroup("editor", "missing"))
-        self.assertFalse(WorkbenchModel().equalizeRegionGroup("editor", "main"))
+        self.assertFalse(full_workbench().equalizeRegionGroup("editor", "main"))
 
     def test_maximize_editor_group_is_transient_and_preserves_split_dimensions(self):
         split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
@@ -642,7 +718,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(group.items, ["readme", "welcome"])
         self.assertTrue(self.workbench._layouts["editor"].items["readme"].pinned)
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         restored_group = restored._layouts["editor"]._find_group("main")
         self.assertEqual(restored_group.items, ["readme", "welcome"])
@@ -673,7 +749,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertIn("output", self.workbench._layouts["sidebar"].items)
         self.assertNotIn("output", self.workbench._layouts["panel"].items)
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertEqual(restored._layouts["sidebar"].to_dict(), sidebar.to_dict())
         self.assertEqual(restored._layouts["panel"].to_dict(), panel.to_dict())
@@ -708,7 +784,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertNotIn("output", panel.items)
         self.assertNotIn("panel-log", panel.items)
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         restored_group = restored._layouts["editor"]._find_item_group("output")
         self.assertEqual(restored_group.items, ["output", "panel-log"])
@@ -728,7 +804,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertAlmostEqual(editor.root.sizes[0], 0.35)
 
         state = self.workbench.serializeLayout()
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(state))
         self.assertEqual(restored._layouts["editor"].to_dict(), editor.to_dict())
 
@@ -759,7 +835,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.workbench.setRegionSize("sidebar", 250)
         self.assertEqual(self.workbench.sidebarWidth, 350)
 
-        panel_workbench = WorkbenchModel()
+        panel_workbench = full_workbench()
         panel_workbench.setRegionSize("panel", 280)
         panel_state = panel_workbench.serializeLayout()
         self.assertFalse(panel_workbench.moveItemToRegion("editor", "welcome", "panel", 900, 210))
@@ -825,7 +901,7 @@ class WorkbenchModelTests(unittest.TestCase):
             self.workbench.setRegionVisible(region, False)
         self.assertEqual(self.workbench._layouts["sidebar"].to_dict(), expected_regions["sidebar"])
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertFalse(restored.sidebarVisible)
         self.assertFalse(restored.secondaryVisible)
@@ -853,7 +929,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(self.workbench.tabRows("secondary"), [])
         self.assertTrue(self.workbench.moveItemToRegion("sidebar", "search", "secondary", 340, 500))
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertTrue(restored.secondaryVisible)
         self.assertEqual(restored.secondaryWidth, 340)
@@ -881,7 +957,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.workbench.setRegionVisible("secondary", False)
         self.workbench.setRegionVisible("secondary", True)
         saved = self.workbench.serializeLayout()
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(saved))
         self.assertTrue(restored.secondaryVisible)
         self.assertEqual(restored.secondaryWidth, 340)
@@ -891,7 +967,7 @@ class WorkbenchModelTests(unittest.TestCase):
         )
         self.assertIn("outline", restored._layouts["editor"].items)
         self.assertEqual(restored._layouts["secondary"]._find_group("main").items, [notes_id])
-        round_trip = WorkbenchModel()
+        round_trip = full_workbench()
         self.assertTrue(round_trip.restoreLayout(restored.serializeLayout()))
         self.assertIn("outline", round_trip._layouts["editor"].items)
         self.assertEqual(round_trip._layouts["secondary"]._find_group("main").items, [notes_id])
@@ -908,7 +984,7 @@ class WorkbenchModelTests(unittest.TestCase):
             ["secondary", "center", "sidebar"],
         )
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertEqual(restored.sidebarPosition, "right")
         self.assertEqual(restored.outerRegions, self.workbench.outerRegions)
@@ -938,14 +1014,14 @@ class WorkbenchModelTests(unittest.TestCase):
             ["panel", "editor"],
         )
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertEqual(restored.workbenchLayoutJson, self.workbench.workbenchLayoutJson)
 
     def test_workbench_schema_five_migrates_without_activity_bar_state(self):
         old_state = json.loads(self.workbench.serializeLayout())
         old_state["version"] = 5
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         state = json.loads(restored.serializeLayout())
         self.assertEqual(state["version"], 15)
@@ -956,7 +1032,7 @@ class WorkbenchModelTests(unittest.TestCase):
         old_state = json.loads(self.workbench.serializeLayout())
         old_state["version"] = 6
         old_state.pop("sidebar_position")
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(restored.sidebarPosition, "left")
         self.assertEqual(json.loads(restored.serializeLayout())["version"], 15)
@@ -966,7 +1042,7 @@ class WorkbenchModelTests(unittest.TestCase):
         old_state["version"] = 7
         old_state.pop("layout_tree")
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(restored.outerRegions, self.workbench.outerRegions)
         self.assertEqual(json.loads(restored.serializeLayout())["version"], 15)
@@ -977,7 +1053,7 @@ class WorkbenchModelTests(unittest.TestCase):
         old_state["version"] = 9
         old_state.pop("hidden_items")
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(json.loads(restored.hiddenViewsJson), [])
         self.assertEqual(json.loads(restored.serializeLayout())["version"], 15)
@@ -1003,7 +1079,7 @@ class WorkbenchModelTests(unittest.TestCase):
             title="Explorer", content="Explorer file tree", icon="▣"
         )
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         state = json.loads(restored.serializeLayout())
         self.assertEqual(state["version"], 15)
@@ -1023,7 +1099,7 @@ class WorkbenchModelTests(unittest.TestCase):
                 item["preview"] = False
         legacy["regions"]["editor"]["items"]["readme"]["preview"] = True
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(legacy)))
         state = json.loads(restored.serializeLayout())
         self.assertEqual(state["version"], 15)
@@ -1043,7 +1119,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.workbench.setPanelPosition("top")
         state = self.workbench.serializeLayout()
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(state))
         self.assertEqual(restored.panelPosition, "top")
         self.assertEqual(restored.centerRegions, ["panel", "editor"])
@@ -1056,7 +1132,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(self.workbench.panelMaximized)
         self.assertEqual((self.workbench.panelWidth, self.workbench.panelHeight), original_sizes)
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         self.assertTrue(restored.panelMaximized)
         self.assertEqual((restored.panelWidth, restored.panelHeight), original_sizes)
@@ -1083,7 +1159,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(self.workbench.panelHeight, panel_height)
 
     def test_reset_layout_restores_default_regions_and_dock_items(self):
-        default = WorkbenchModel().serializeLayout()
+        default = full_workbench().serializeLayout()
         self.workbench.setRegionVisible("secondary", True)
         self.workbench.setSidebarPosition("right")
         self.workbench.setPanelPosition("left")
@@ -1102,7 +1178,7 @@ class WorkbenchModelTests(unittest.TestCase):
         old_state.pop("panel_position")
         old_state.pop("panel_alignment")
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(restored.panelPosition, "bottom")
         self.assertEqual(restored.panelWidth, 320)
@@ -1112,7 +1188,7 @@ class WorkbenchModelTests(unittest.TestCase):
         old_state["version"] = 3
         old_state.pop("panel_alignment")
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertEqual(restored.panelAlignment, "center")
         self.assertFalse(restored.panelMaximized)
@@ -1122,7 +1198,7 @@ class WorkbenchModelTests(unittest.TestCase):
         old_state = json.loads(self.workbench.serializeLayout())
         old_state["version"] = 4
         old_state.pop("panel_maximized")
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertFalse(restored.panelMaximized)
 
@@ -1135,7 +1211,7 @@ class WorkbenchModelTests(unittest.TestCase):
         del old_state["sizes"]["panel_width"]
         del old_state["panel_position"]
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(json.dumps(old_state)))
         self.assertFalse(restored.secondaryVisible)
         self.assertEqual(restored.secondaryWidth, 250)
@@ -1154,7 +1230,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.workbench.setPanelExtent("width", 370)
         self.workbench.setPanelAlignment("right")
 
-        restored = WorkbenchModel()
+        restored = full_workbench()
         self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
         for region in ("sidebar", "secondary", "editor", "panel"):
             self.assertEqual(restored.tabRows(region), self.workbench.tabRows(region))

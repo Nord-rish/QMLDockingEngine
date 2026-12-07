@@ -46,6 +46,11 @@ items that opt in with `supports_split` and a host navigation handler.
 Point 3 is complete: the demo no longer provides Focus/Zen mode, a full-screen
 toggle, or a status bar. Those remain the host application's responsibility.
 
+Region availability is host configuration: `WorkbenchFeatures` independently
+gates the center editor, left area, right area, and panel area. Flags default to
+off, side/panel areas depend on the center editor, and the demo explicitly opts
+into its full layout. Feature flags are not stored in layout persistence.
+
 The common product boundary is dock-item/layout mechanics versus host-provided
 content and application navigation. These references are behavioral research;
 QMLDockingEngine remains its own implementation.

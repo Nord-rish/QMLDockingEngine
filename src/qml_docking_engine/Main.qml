@@ -28,17 +28,19 @@ ApplicationWindow {
     property bool panelHorizontal: workbench && (workbench.panelPosition === "left" || workbench.panelPosition === "right")
     property real panelAlignmentWidthFactor: workbench && workbench.panelPosition === "bottom" && workbench.panelAlignment !== "justify"
                                              ? 0.7 : 1
-    property real centerMinimumWidth: workbench && workbench.panelVisible && workbench.panelMaximized
+    property real centerMinimumWidth: !workbench || !workbench.centerEditorEnabled ? 0
+                                      : workbench.panelVisible && workbench.panelMaximized
                                       ? (panelTree ? panelTree.minimumWidth : 0)
-                                      : workbench && workbench.panelVisible
+                                      : workbench.panelVisible
                                       ? (panelHorizontal
-                                         ? (editorTree ? editorTree.minimumWidth : 0) + (panelTree ? panelTree.minimumWidth : 0) + 2
-                                         : Math.max(editorTree ? editorTree.minimumWidth : 0,
-                                                    panelTree ? panelTree.minimumWidth / panelAlignmentWidthFactor : 0))
+                                          ? (editorTree ? editorTree.minimumWidth : 0) + (panelTree ? panelTree.minimumWidth : 0) + 2
+                                          : Math.max(editorTree ? editorTree.minimumWidth : 0,
+                                                     panelTree ? panelTree.minimumWidth / panelAlignmentWidthFactor : 0))
                                       : (editorTree ? editorTree.minimumWidth : 0)
-    property real centerMinimumHeight: workbench && workbench.panelVisible && workbench.panelMaximized
+    property real centerMinimumHeight: !workbench || !workbench.centerEditorEnabled ? 0
+                                       : workbench.panelVisible && workbench.panelMaximized
                                        ? (panelTree ? panelTree.minimumHeight : 0)
-                                       : workbench && workbench.panelVisible
+                                       : workbench.panelVisible
                                        ? (panelHorizontal
                                           ? Math.max(editorTree ? editorTree.minimumHeight : 0,
                                                      panelTree ? panelTree.minimumHeight : 0)
@@ -153,6 +155,8 @@ ApplicationWindow {
         }
 
         function focusRegion(region) {
+            if (!workbench || !workbench.regionEnabled(region))
+                return
             if (region === "sidebar" && !workbench.sidebarVisible)
                 workbench.setRegionVisible("sidebar", true)
             else if (region === "secondary" && !workbench.secondaryVisible)
@@ -217,6 +221,10 @@ ApplicationWindow {
                 finishDrop(false, "Focus a tab before moving it")
                 return
             }
+            if (!workbench.regionEnabled(targetRegion)) {
+                finishDrop(false, "The destination region is disabled")
+                return
+            }
             if (targetRegion === "sidebar" && !workbench.sidebarVisible)
                 workbench.setRegionVisible("sidebar", true)
             else if (targetRegion === "secondary" && !workbench.secondaryVisible)
@@ -248,7 +256,8 @@ ApplicationWindow {
         }
 
         function splitFocusedEditor(orientation, before) {
-            if (focusedRegion !== "editor" || !focusedGroupId || !focusedItemId) {
+            if (!workbench.centerEditorEnabled || focusedRegion !== "editor" ||
+                    !focusedGroupId || !focusedItemId) {
                 finishDrop(false, "Focus an editor tab before splitting")
                 return
             }
@@ -275,7 +284,8 @@ ApplicationWindow {
         }
 
         function moveFocusedEditorToNeighbor(direction) {
-            if (focusedRegion !== "editor" || !focusedGroupId || !focusedItemId) {
+            if (!workbench.centerEditorEnabled || focusedRegion !== "editor" ||
+                    !focusedGroupId || !focusedItemId) {
                 finishDrop(false, "Focus an editor tab before moving it to a group")
                 return
             }
@@ -305,6 +315,10 @@ ApplicationWindow {
         function moveFocusedItemToGroup(targetRegion, targetGroupId) {
             if (!focusedItemId || !focusedRegion || !targetRegion || !targetGroupId) {
                 finishDrop(false, "Focus a tab and choose a destination group")
+                return
+            }
+            if (!workbench.regionEnabled(targetRegion)) {
+                finishDrop(false, "The destination region is disabled")
                 return
             }
             const sourceRegion = focusedRegion
@@ -338,9 +352,11 @@ ApplicationWindow {
             const current = order.indexOf(focusedRegion)
             for (let offset = 1; offset <= order.length; ++offset) {
                 const next = order[(current + offset + order.length) % order.length]
-                if ((next === "sidebar" && workbench.sidebarVisible) ||
-                        (next === "secondary" && workbench.secondaryVisible) ||
-                        (next === "panel" && workbench.panelVisible) || next === "editor") {
+                if (workbench.regionEnabled(next) &&
+                        ((next === "sidebar" && workbench.sidebarVisible) ||
+                         (next === "secondary" && workbench.secondaryVisible) ||
+                         (next === "panel" && workbench.panelVisible) ||
+                         (next === "editor" && workbench.centerEditorEnabled))) {
                     focusRegion(next)
                     return
                 }
@@ -671,6 +687,7 @@ ApplicationWindow {
                 spacing: window.compactMode ? 2 : 6
                 ToolButton {
                     objectName: "toggle-sidebar-button"
+                    visible: workbench && workbench.regionEnabled("sidebar")
                     text: workbench && workbench.sidebarVisible ? "Hide Sidebar" : "Show Sidebar"
                     checkable: true
                     checked: workbench && workbench.sidebarVisible
@@ -681,7 +698,9 @@ ApplicationWindow {
                 ToolButton {
                     id: restoreHiddenViewsButton
                     objectName: "restore-hidden-view-button"
-                    visible: workbench && JSON.parse(workbench.hiddenViewsJson).length > 0
+                    visible: workbench && JSON.parse(workbench.hiddenViewsJson).some(
+                        function(entry) { return workbench.regionEnabled(entry.region) }
+                    )
                     text: "Restore Item"
                     Accessible.name: "Restore hidden dock item"
                     onClicked: restoreHiddenViewsMenu.popup()
@@ -694,6 +713,7 @@ ApplicationWindow {
                                 objectName: "restore-view-" + modelData.region + "-" + modelData.itemId
                                 text: modelData.title + " (" + modelData.region + ")"
                                 Accessible.name: "Restore " + modelData.title + " in " + modelData.region
+                                enabled: workbench.regionEnabled(modelData.region)
                                 onTriggered: workbench.setItemVisible(
                                     modelData.region, modelData.itemId, true
                                 )
@@ -703,6 +723,7 @@ ApplicationWindow {
                 }
                 ComboBox {
                     objectName: "sidebar-position-control"
+                    visible: workbench && workbench.leftAreaEnabled && workbench.rightAreaEnabled
                     model: ["left", "right"]
                     currentIndex: model.indexOf(workbench ? workbench.sidebarPosition : "left")
                     Accessible.name: "Primary sidebar position"
@@ -710,6 +731,7 @@ ApplicationWindow {
                 }
                 ToolButton {
                     objectName: "toggle-secondary-sidebar-button"
+                    visible: workbench && workbench.regionEnabled("secondary")
                     text: workbench && workbench.secondaryVisible ? "Hide Secondary" : "Show Secondary"
                     checkable: true
                     checked: workbench && workbench.secondaryVisible
@@ -719,6 +741,7 @@ ApplicationWindow {
                 }
                 ToolButton {
                     objectName: "toggle-panel-button"
+                    visible: workbench && workbench.panelAreaEnabled
                     text: workbench && workbench.panelVisible ? "Hide Panel" : "Show Panel"
                     checkable: true
                     checked: workbench && workbench.panelVisible
@@ -728,6 +751,7 @@ ApplicationWindow {
                 }
                 ComboBox {
                     objectName: "panel-position-control"
+                    visible: workbench && workbench.panelAreaEnabled
                     model: ["bottom", "top", "left", "right"]
                     currentIndex: model.indexOf(workbench ? workbench.panelPosition : "bottom")
                     Accessible.name: "Panel position"
@@ -736,7 +760,7 @@ ApplicationWindow {
                 ComboBox {
                     id: panelAlignmentControl
                     objectName: "panel-alignment-control"
-                    visible: workbench && workbench.panelPosition === "bottom"
+                    visible: workbench && workbench.panelAreaEnabled && workbench.panelPosition === "bottom"
                     model: ["center", "justify", "left", "right"]
                     currentIndex: model.indexOf(workbench ? workbench.panelAlignment : "center")
                     Accessible.name: "Panel alignment"
@@ -744,6 +768,7 @@ ApplicationWindow {
                 }
                 ToolButton {
                     objectName: "toggle-panel-maximize-button"
+                    visible: workbench && workbench.panelAreaEnabled
                     text: workbench && workbench.panelMaximized ? "Restore Panel" : "Maximize Panel"
                     checkable: true
                     checked: workbench && workbench.panelMaximized
@@ -754,6 +779,7 @@ ApplicationWindow {
                 }
                 ToolButton {
                     objectName: "centered-editor-layout-button"
+                    visible: workbench && workbench.centerEditorEnabled
                     text: "Centered Editor"
                     checkable: true
                     checked: workbench && workbench.centeredEditorLayout
@@ -774,12 +800,14 @@ ApplicationWindow {
                 }
                 ToolButton {
                     objectName: "manage-layout-presets-button"
+                    visible: workbench && workbench.centerEditorEnabled
                     text: "Layout Presets"
                     Accessible.name: "Manage named layout presets"
                     onClicked: layoutPresetsDialog.open()
                 }
                 ToolButton {
                     objectName: "reset-layout-button"
+                    visible: workbench && workbench.centerEditorEnabled
                     text: "Reset Layout"
                     Accessible.name: "Reset workbench layout"
                     onClicked: resetLayoutDialog.open()
@@ -824,7 +852,7 @@ ApplicationWindow {
             Loader {
                 id: secondaryLeftLoader
                 property string region: "secondary"
-                visible: workbench && workbench.secondaryVisible &&
+                visible: workbench && workbench.leftAreaEnabled && workbench.secondaryVisible &&
                          workbench.sidebarPosition === "right"
                 active: visible
                 SplitView.preferredWidth: workbench ? workbench.secondaryWidth : 250
@@ -839,7 +867,7 @@ ApplicationWindow {
             Loader {
                 id: primaryLeftLoader
                 property string region: "sidebar"
-                visible: workbench && workbench.sidebarVisible &&
+                visible: workbench && workbench.leftAreaEnabled && workbench.sidebarVisible &&
                          workbench.sidebarPosition === "left"
                 active: visible
                 SplitView.preferredWidth: workbench ? workbench.sidebarWidth : 250
@@ -853,7 +881,8 @@ ApplicationWindow {
 
             Loader {
                 id: centerLayoutLoader
-                visible: true
+                visible: workbench && workbench.centerEditorEnabled
+                active: visible
                 SplitView.minimumWidth: window.centerMinimumWidth
                 SplitView.minimumHeight: window.centerMinimumHeight
                 SplitView.fillWidth: true
@@ -864,7 +893,7 @@ ApplicationWindow {
             Loader {
                 id: secondaryRightLoader
                 property string region: "secondary"
-                visible: workbench && workbench.secondaryVisible &&
+                visible: workbench && workbench.rightAreaEnabled && workbench.secondaryVisible &&
                          workbench.sidebarPosition === "left"
                 active: visible
                 SplitView.preferredWidth: workbench ? workbench.secondaryWidth : 250
@@ -879,7 +908,7 @@ ApplicationWindow {
             Loader {
                 id: primaryRightLoader
                 property string region: "sidebar"
-                visible: workbench && workbench.sidebarVisible &&
+                visible: workbench && workbench.rightAreaEnabled && workbench.sidebarVisible &&
                          workbench.sidebarPosition === "right"
                 active: visible
                 SplitView.preferredWidth: workbench ? workbench.sidebarWidth : 250
@@ -1031,7 +1060,7 @@ ApplicationWindow {
 
             Repeater {
                 id: centerRegions
-                model: workbench ? workbench.centerRegions : ["editor", "panel"]
+                model: workbench ? workbench.centerRegions : []
                 delegate: Loader {
                     required property string modelData
                     property string region: modelData

@@ -31,9 +31,13 @@ Cleanup point 3 is complete: Focus/Zen mode, the Full Screen toggle, and Status
 Bar chrome were removed from the demo shell; window modes and status chrome are
 left to the embedding application.
 
-Latest verification on Windows: `python -m unittest discover -s tests -q` passes
-158 tests. `python -m compileall -q src tests` also passes. The QML tests use the
-offscreen Qt platform and may print harmless `propagateSizeHints` notices.
+Region feature gating is complete: `WorkbenchFeatures` defaults the center,
+left, right, and panel flags off; side/panel areas depend on the center editor.
+The demo explicitly enables all four. Disabled-region QML controls and model
+operations are gated, and feature flags remain host configuration rather than
+persisted layout state.
+
+Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` passes 160 tests. The same virtual environment's `python -m compileall -q src tests benchmarks` also passes. The QML tests use the offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 
 ## Docking coverage
 
@@ -53,7 +57,8 @@ offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 ## Remaining work
 
 The only tracked incomplete acceptance item is real screen-reader validation;
-automated Qt accessibility tests do not replace that manual check.
+automated Qt accessibility tests do not replace that manual check. Do not start
+cleanup point 4 or another cleanup item without confirmation.
 
 The panel-tab audit is complete. No new docking slice is pre-authorized; confirm
 the scope before starting additional work.
