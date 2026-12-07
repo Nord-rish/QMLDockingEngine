@@ -1065,17 +1065,6 @@ class WorkbenchModelTests(unittest.TestCase):
         restored.setPanelMaximized(True)
         self.assertFalse(restored.panelMaximized)
 
-    def test_focus_mode_is_transient_and_does_not_change_saved_layout(self):
-        self.workbench.setRegionVisible("secondary", True)
-        self.workbench.setPanelMaximized(True)
-        saved = self.workbench.serializeLayout()
-        self.workbench.setFocusMode(True)
-        self.assertTrue(self.workbench.focusMode)
-        self.assertEqual(self.workbench.serializeLayout(), saved)
-        self.workbench.setFocusMode(False)
-        self.assertFalse(self.workbench.focusMode)
-        self.assertEqual(self.workbench.serializeLayout(), saved)
-
     def test_centered_editor_layout_is_transient_and_preserves_saved_dimensions(self):
         split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
         self.workbench._layouts["editor"].resize_split(split_id, [0.65, 0.35])
@@ -1101,11 +1090,9 @@ class WorkbenchModelTests(unittest.TestCase):
         self.workbench.addRegionGroupItem("secondary", "main", "outline", "Secondary Tab")
         self.workbench.addRegionGroupItem("editor", "main", "", "Scratch")
         self.workbench.setItemVisible("sidebar", "search", False)
-        self.workbench.setFocusMode(True)
         self.assertNotEqual(self.workbench.serializeLayout(), default)
 
         self.assertTrue(self.workbench.resetLayout())
-        self.assertFalse(self.workbench.focusMode)
         self.assertEqual(self.workbench.serializeLayout(), default)
 
     def test_workbench_schema_two_migrates_panel_position_and_width(self):

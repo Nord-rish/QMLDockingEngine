@@ -80,7 +80,6 @@ parity.
 | P0 | Bottom panel | Provide a resizable panel region that hosts generic dock tabs or groups. | Done | Panel tabs use the same dock-item lifecycle and persist through position, alignment, maximize, hide/restore, and group operations; terminal/output content is out of scope. |
 | P1 | Secondary side bar | Show a second side region opposite the primary side bar and host dock items independently. | Done | The opposite side pane has independent visibility/size, generic dock-item tabs, recursive split groups, hide/restore, cross-region group moves, and schema-backed persistence. Model/QML tests cover the lifecycle. |
 | P0 | Region visibility controls | Toggle primary side bar, secondary side bar, and panel independently; hidden regions restore their prior contents and sizes. | Done | Hiding and restoring regions preserves nested groups, active tabs, tree state, and sizes across serialization; model and headless QML tests cover the lifecycle. |
-| P1 | Status bar | Reserve a bottom workbench strip that remains separate from dockable panel content. | Done | Fixed-height QML status strip remains outside the dock tree and panel maximize area. |
 | P1 | Panel position | Move the panel region to bottom, top, left, or right. | Done | The QML position selector reflows all four placements while retaining width/height and dock-tree state; integration tests drive the control and round-trip the dimensions. |
 | P1 | Panel alignment | Support center, full-width/justified, left, and right alignment when the panel is at the bottom. | Done | The QML alignment selector drives center/justify/left/right geometry; it hides and is ignored for non-bottom placements. Model and QML tests verify persistence and preserved panel dimensions. |
 | P1 | Maximize panel | Expand the panel into the available workbench content area and restore the previous layout/size. | Done | The toolbar maximizes/restores top, bottom, left, and right panels while preserving editor group trees, sidebars, and placement-specific width/height; integration tests verify exact serialized state restoration. |
@@ -156,11 +155,9 @@ parity.
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P1 | Full screen integration | Full-screen mode does not corrupt or reset docking state. | Done | The toolbar toggles native full screen; headless QML tests verify region/group layout state survives enter/exit transitions. |
-| P1 | Focus/Zen mode | Hide configurable workbench chrome and restore it exactly when the mode is exited. | Done | Focus Mode hides sidebars, panel, toolbar, and status bar without mutating persisted layout; button and Ctrl+Alt+Z restore the prior state. |
 | P2 | Centered editor layout | Optionally constrain and center editor content without changing dock ownership or stored dimensions. | Done | Off by default; the demo exposes an opt-in toggle. The host can enable the behavior while split ratios, region sizes, item ownership, and serialized layout state remain unchanged. |
 | P2 | Floating windows | Detach supported groups/views into separate native windows, then re-dock or restore them. | Done | Floating group windows retain tabs/active selection and bounds, persist across startup restore, and Dock Back or window close returns the group to its source region. |
-| P2 | Density/compact mode | Offer compact/default spacing without changing the underlying layout model. | Done | Compact Mode reduces tab/control heights, strip spacing, side headings, and status-bar height as transient presentation state; serialized ownership and dimensions remain unchanged. |
+| P2 | Density/compact mode | Offer compact/default spacing without changing the underlying layout model. | Done | Compact Mode reduces tab/control heights, strip spacing, and side headings as transient presentation state; serialized ownership and dimensions remain unchanged. |
 
 ### 9. Reliability and test coverage
 
@@ -179,7 +176,7 @@ parity.
 1. **M0 — Core model:** docking tree, invariants, mutations, serialization, and unit tests.
 2. **M1 — Single-window docking shell:** generic regions, tab groups, splitters, drag/drop, and persistence.
 3. **M2 — Docking/workbench parity:** secondary side bar, panel placement/alignment, reset commands, keyboard operations, pinned tabs, and accessibility.
-4. **M3 — Advanced layouts:** maximize/Zen modes, locked groups, named presets, and floating windows where supported.
+4. **M3 — Advanced layouts:** group/panel maximize, locked groups, named presets, and floating windows where supported.
 
 Milestones are ordering guidance only; feature status above is authoritative.
 

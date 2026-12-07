@@ -27,8 +27,12 @@ Cleanup point 2 is complete: Preview Tabs are removed; Centered Editor remains
 off by default and Split Within is limited to host items that opt into
 `supports_split`. Core/workbench persistence schemas are now 7/15.
 
+Cleanup point 3 is complete: Focus/Zen mode, the Full Screen toggle, and Status
+Bar chrome were removed from the demo shell; window modes and status chrome are
+left to the embedding application.
+
 Latest verification on Windows: `python -m unittest discover -s tests -q` passes
-161 tests. `python -m compileall -q src tests` also passes. The QML tests use the
+158 tests. `python -m compileall -q src tests` also passes. The QML tests use the
 offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 
 ## Docking coverage

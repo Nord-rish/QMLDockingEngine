@@ -28,7 +28,6 @@ from PySide6.QtGui import (
     QDropEvent,
     QGuiApplication,
     QMouseEvent,
-    QWindow,
 )
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -1461,19 +1460,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
                 )
                 self.assertEqual(workbench.serializeLayout(), saved)
 
-    def test_status_bar_stays_outside_docked_and_maximized_panel(self):
-        status = self._item("status-bar")
-        self.assertEqual(status.height(), 24)
-        before = self.workbench.serializeLayout()
-        self.assertFalse(self.workbench.moveItemToRegion("sidebar", "search", "status-bar"))
-        self.assertEqual(self.workbench.serializeLayout(), before)
-
-        self.workbench.setPanelMaximized(True)
-        QTest.qWait(40)
-        self.assertTrue(status.isVisible())
-        self.assertEqual(status.height(), 24)
-        self.assertGreater(status.mapToScene(QPointF(0, 0)).y(), self._item("region-panel").mapToScene(QPointF(0, 0)).y())
-
     def test_panel_alignment_applies_only_at_bottom(self):
         self._close_workbench()
         workbench = WorkbenchModel()
@@ -1650,26 +1636,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(self.workbench.serializeLayout(), before)
         self.assertGreater(self._item("region-editor").width(), 600)
 
-    def test_full_screen_round_trip_preserves_workbench_layout(self):
-        self.window.resize(1800, 900)
-        self.workbench.setRegionVisible("secondary", True)
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
-        QTest.qWait(50)
-        before = self.workbench.serializeLayout()
-        full_screen = self._item("toggle-full-screen-button")
-        position = full_screen.mapToScene(QPointF(full_screen.width() / 2, full_screen.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(80)
-        self.assertEqual(self.window.visibility(), QWindow.Visibility.FullScreen)
-        self.assertEqual(self.workbench.serializeLayout(), before)
-
-        full_screen = self._item("toggle-full-screen-button")
-        position = full_screen.mapToScene(QPointF(full_screen.width() / 2, full_screen.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(80)
-        self.assertEqual(self.window.visibility(), QWindow.Visibility.Windowed)
-        self.assertEqual(self.workbench.serializeLayout(), before)
-
     def test_centered_editor_layout_constrains_content_without_resizing_docks(self):
         self.window.resize(2600, self.window.height())
         split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
@@ -1714,14 +1680,12 @@ class QmlDockingInteractionTests(unittest.TestCase):
         before = self.workbench.serializeLayout()
         normal_tab_height = self._item("dock-tab-editor-welcome").height()
         normal_strip_height = self._item("tab-strip-editor-main").height()
-        normal_status_height = self._item("status-bar").height()
         split_sizes = list(self.workbench._layouts["editor"]._find_split(split_id).sizes)
 
         self.workbench.setCompactMode(True)
         QTest.qWait(50)
         self.assertLess(self._item("dock-tab-editor-welcome").height(), normal_tab_height)
         self.assertLess(self._item("tab-strip-editor-main").height(), normal_strip_height)
-        self.assertLess(self._item("status-bar").height(), normal_status_height)
         self.assertTrue(QAccessible.queryAccessibleInterface(
             self._item("compact-mode-toggle-button")
         ).state().checked)
@@ -1746,42 +1710,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.qWait(20)
         content = self._item("dock-content-editor-main")
         self.assertEqual(content.width(), self.window.property("centeredEditorMaxWidth"))
-
-    def test_focus_mode_hides_chrome_and_restores_exact_layout(self):
-        self.workbench.setRegionVisible("secondary", True)
-        self.workbench.setPanelMaximized(True)
-        saved = self.workbench.serializeLayout()
-        QTest.qWait(40)
-
-        self.workbench.setFocusMode(True)
-        QTest.qWait(80)
-        self.assertTrue(self._item("region-editor").isVisible())
-        for region in ("sidebar", "secondary", "panel"):
-            self.assertFalse(
-                any(item.objectName() == "region-" + region and item.isVisible()
-                    for item in self._visual_items())
-            )
-        self.assertFalse(self._item("status-bar").isVisible())
-        self.assertTrue(self._item("focus-mode-exit-button").isVisible())
-        self.assertEqual(self.workbench.serializeLayout(), saved)
-
-        exit_button = self._item("focus-mode-exit-button")
-        position = exit_button.mapToScene(QPointF(exit_button.width() / 2, exit_button.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(80)
-        self.assertFalse(self._item("focus-mode-exit-button").isVisible())
-        self.assertTrue(self._item("region-sidebar").isVisible())
-        self.assertTrue(self._item("region-secondary").isVisible())
-        self.assertTrue(self._item("region-panel").isVisible())
-        self.assertEqual(self.workbench.serializeLayout(), saved)
-
-        QTest.keyClick(self.window, Qt.Key_Z, Qt.ControlModifier | Qt.AltModifier)
-        QTest.qWait(50)
-        self.assertTrue(self._item("focus-mode-exit-button").isVisible())
-        QTest.keyClick(self.window, Qt.Key_Z, Qt.ControlModifier | Qt.AltModifier)
-        QTest.qWait(50)
-        self.assertFalse(self._item("focus-mode-exit-button").isVisible())
-        self.assertEqual(self.workbench.serializeLayout(), saved)
 
     def test_reset_layout_dialog_confirms_or_cancels_without_partial_reset(self):
         self.window.resize(2400, self.window.height())

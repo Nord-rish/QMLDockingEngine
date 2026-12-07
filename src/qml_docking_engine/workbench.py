@@ -167,7 +167,6 @@ class WorkbenchModel(QObject):
     sidebarVisibleChanged = Signal()
     secondaryVisibleChanged = Signal()
     panelVisibleChanged = Signal()
-    focusModeChanged = Signal()
     centeredEditorLayoutChanged = Signal()
     compactModeChanged = Signal()
     maximizedEditorGroupChanged = Signal()
@@ -199,7 +198,6 @@ class WorkbenchModel(QObject):
         self._panel_position = "bottom"
         self._panel_alignment = "center"
         self._panel_maximized = False
-        self._focus_mode = False
         self._centered_editor_layout = False
         self._compact_mode = False
         self._maximized_editor_group_id = ""
@@ -532,10 +530,6 @@ class WorkbenchModel(QObject):
     @Property(bool, notify=panelMaximizedChanged)
     def panelMaximized(self) -> bool:
         return self._panel_maximized
-
-    @Property(bool, notify=focusModeChanged)
-    def focusMode(self) -> bool:
-        return self._focus_mode
 
     @Property(bool, notify=centeredEditorLayoutChanged)
     def centeredEditorLayout(self) -> bool:
@@ -1988,14 +1982,6 @@ class WorkbenchModel(QObject):
         self.panelMaximizedChanged.emit()
 
     @Slot(bool)
-    def setFocusMode(self, enabled: bool) -> None:
-        enabled = bool(enabled)
-        if self._focus_mode == enabled:
-            return
-        self._focus_mode = enabled
-        self.focusModeChanged.emit()
-
-    @Slot(bool)
     def setCenteredEditorLayout(self, enabled: bool) -> None:
         enabled = bool(enabled)
         if self._centered_editor_layout == enabled:
@@ -2034,7 +2020,6 @@ class WorkbenchModel(QObject):
         defaults = WorkbenchModel()
         if not self.restoreLayout(defaults.serializeLayout()):
             return False
-        self.setFocusMode(False)
         return True
 
     @Slot(str, float)

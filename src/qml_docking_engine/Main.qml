@@ -8,24 +8,13 @@ ApplicationWindow {
     visible: true
     width: 1200
     height: 760
-    property bool focusMode: workbench && workbench.focusMode
     property bool compactMode: workbench && workbench.compactMode
     property bool systemReducedMotion: reducedMotionPreference
-    onFocusModeChanged: {
-        if (focusMode && workbench)
-            Qt.callLater(function() {
-                const groupId = dockDragState.focusedGroupId || workbench.editorGroupId
-                dockDragState.focusGroupContent("editor", groupId)
-            })
-    }
     minimumWidth: Math.max(720,
-                            (focusMode ? 0 :
-                             (workbench && workbench.sidebarVisible ? workbench.sidebarMinimumWidth : 0) +
-                             (workbench && workbench.secondaryVisible ? workbench.secondaryMinimumWidth : 0) + 6) +
+                            (workbench && workbench.sidebarVisible ? workbench.sidebarMinimumWidth : 0) +
+                            (workbench && workbench.secondaryVisible ? workbench.secondaryMinimumWidth : 0) + 6 +
                             centerMinimumWidth)
-    minimumHeight: focusMode
-                    ? Math.max(480, centerMinimumHeight + 30)
-                    : Math.max(480,
+    minimumHeight: Math.max(480,
                             Math.max(Math.max(sidebarTree ? sidebarTree.minimumHeight : 0,
                                               secondaryTree ? secondaryTree.minimumHeight : 0),
                                       centerMinimumHeight + 30))
@@ -39,9 +28,7 @@ ApplicationWindow {
     property bool panelHorizontal: workbench && (workbench.panelPosition === "left" || workbench.panelPosition === "right")
     property real panelAlignmentWidthFactor: workbench && workbench.panelPosition === "bottom" && workbench.panelAlignment !== "justify"
                                              ? 0.7 : 1
-    property real centerMinimumWidth: focusMode
-                                      ? (editorTree ? editorTree.minimumWidth : 0)
-                                      : workbench && workbench.panelVisible && workbench.panelMaximized
+    property real centerMinimumWidth: workbench && workbench.panelVisible && workbench.panelMaximized
                                       ? (panelTree ? panelTree.minimumWidth : 0)
                                       : workbench && workbench.panelVisible
                                       ? (panelHorizontal
@@ -49,16 +36,14 @@ ApplicationWindow {
                                          : Math.max(editorTree ? editorTree.minimumWidth : 0,
                                                     panelTree ? panelTree.minimumWidth / panelAlignmentWidthFactor : 0))
                                       : (editorTree ? editorTree.minimumWidth : 0)
-    property real centerMinimumHeight: focusMode
-                                       ? (editorTree ? editorTree.minimumHeight : 0)
-                                       : workbench && workbench.panelVisible && workbench.panelMaximized
+    property real centerMinimumHeight: workbench && workbench.panelVisible && workbench.panelMaximized
                                        ? (panelTree ? panelTree.minimumHeight : 0)
                                        : workbench && workbench.panelVisible
                                        ? (panelHorizontal
                                           ? Math.max(editorTree ? editorTree.minimumHeight : 0,
                                                      panelTree ? panelTree.minimumHeight : 0)
                                           : (editorTree ? editorTree.minimumHeight : 0) + (panelTree ? panelTree.minimumHeight : 0) + 2)
-                                        : (editorTree ? editorTree.minimumHeight : 0)
+                                       : (editorTree ? editorTree.minimumHeight : 0)
 
     function nodeContainsGroup(node, groupId) {
         if (!node)
@@ -518,11 +503,6 @@ ApplicationWindow {
         onActivated: dockDragState.openMoveToGroupMenu()
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Z"
-        context: Qt.ApplicationShortcut
-        onActivated: workbench.setFocusMode(!workbench.focusMode)
-    }
-    Shortcut {
         sequence: "Ctrl+Alt+R"
         context: Qt.ApplicationShortcut
         onActivated: resetLayoutDialog.open()
@@ -685,7 +665,6 @@ ApplicationWindow {
 
         ToolBar {
             Layout.fillWidth: true
-            visible: !window.focusMode
             Accessible.name: "Workbench controls"
             RowLayout {
                 anchors.fill: parent
@@ -774,27 +753,6 @@ ApplicationWindow {
                     onClicked: workbench.setPanelMaximized(!workbench.panelMaximized)
                 }
                 ToolButton {
-                    objectName: "toggle-full-screen-button"
-                    text: window.visibility === Window.FullScreen ? "Exit Full Screen" : "Full Screen"
-                    checkable: true
-                    checked: window.visibility === Window.FullScreen
-                    Accessible.name: text
-                    onClicked: {
-                        if (window.visibility === Window.FullScreen)
-                            window.showNormal()
-                        else
-                            window.showFullScreen()
-                    }
-                }
-                ToolButton {
-                    objectName: "focus-mode-toggle-button"
-                    text: "Focus Mode"
-                    checkable: true
-                    checked: workbench && workbench.focusMode
-                    Accessible.name: "Enter focus mode"
-                    onClicked: workbench.setFocusMode(true)
-                }
-                ToolButton {
                     objectName: "centered-editor-layout-button"
                     text: "Centered Editor"
                     checkable: true
@@ -866,7 +824,7 @@ ApplicationWindow {
             Loader {
                 id: secondaryLeftLoader
                 property string region: "secondary"
-                visible: !window.focusMode && workbench && workbench.secondaryVisible &&
+                visible: workbench && workbench.secondaryVisible &&
                          workbench.sidebarPosition === "right"
                 active: visible
                 SplitView.preferredWidth: workbench ? workbench.secondaryWidth : 250
@@ -881,7 +839,7 @@ ApplicationWindow {
             Loader {
                 id: primaryLeftLoader
                 property string region: "sidebar"
-                visible: !window.focusMode && workbench && workbench.sidebarVisible &&
+                visible: workbench && workbench.sidebarVisible &&
                          workbench.sidebarPosition === "left"
                 active: visible
                 SplitView.preferredWidth: workbench ? workbench.sidebarWidth : 250
@@ -906,7 +864,7 @@ ApplicationWindow {
             Loader {
                 id: secondaryRightLoader
                 property string region: "secondary"
-                visible: !window.focusMode && workbench && workbench.secondaryVisible &&
+                visible: workbench && workbench.secondaryVisible &&
                          workbench.sidebarPosition === "left"
                 active: visible
                 SplitView.preferredWidth: workbench ? workbench.secondaryWidth : 250
@@ -921,7 +879,7 @@ ApplicationWindow {
             Loader {
                 id: primaryRightLoader
                 property string region: "sidebar"
-                visible: !window.focusMode && workbench && workbench.sidebarVisible &&
+                visible: workbench && workbench.sidebarVisible &&
                          workbench.sidebarPosition === "right"
                 active: visible
                 SplitView.preferredWidth: workbench ? workbench.sidebarWidth : 250
@@ -935,32 +893,6 @@ ApplicationWindow {
 
         }
 
-        Rectangle {
-            id: statusBar
-            objectName: "status-bar"
-            visible: !window.focusMode
-            Accessible.name: "Status bar"
-            Accessible.role: Accessible.StatusBar
-            Layout.fillWidth: true
-            Layout.preferredHeight: window.compactMode ? 20 : 24
-            Layout.minimumHeight: window.compactMode ? 20 : 24
-            color: "#007acc"
-            RowLayout {
-                anchors.fill: parent
-                spacing: window.compactMode ? 6 : 12
-                Label {
-                    text: "Ready"
-                    color: "white"
-                    leftPadding: 10
-                }
-                Item { Layout.fillWidth: true }
-                Label {
-                    text: "QMLDockingEngine"
-                    color: "white"
-                    rightPadding: 10
-                }
-            }
-        }
     }
 
     Rectangle {
@@ -1103,11 +1035,9 @@ ApplicationWindow {
                 delegate: Loader {
                     required property string modelData
                     property string region: modelData
-                    visible: window.focusMode
-                             ? region === "editor"
-                             : region === "panel"
-                               ? (workbench ? workbench.panelVisible : true)
-                               : (!workbench || !workbench.panelMaximized)
+                    visible: region === "panel"
+                             ? (workbench ? workbench.panelVisible : true)
+                             : (!workbench || !workbench.panelMaximized)
                     sourceComponent: dockRegionPaneComponent
                     SplitView.preferredWidth: region === "panel" && centerSplit.orientation === Qt.Horizontal &&
                                               workbench && !workbench.panelMaximized ? workbench.panelWidth : -1
@@ -1629,19 +1559,6 @@ ApplicationWindow {
                 }
             }
         }
-    }
-
-    ToolButton {
-        objectName: "focus-mode-exit-button"
-        anchors.top: parent.top
-        anchors.right: parent.right
-        z: 300
-        visible: window.focusMode
-        text: "Exit Focus"
-        checkable: true
-        checked: window.focusMode
-        Accessible.name: "Exit focus mode"
-        onClicked: workbench.setFocusMode(!workbench.focusMode)
     }
 
     Component {
