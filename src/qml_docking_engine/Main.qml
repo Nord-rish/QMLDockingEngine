@@ -1399,25 +1399,23 @@ ApplicationWindow {
                 }
             }
 
-    DropArea {
-                objectName: "file-drop-" + editorGroup.region + "-" + editorGroup.dockGroupId
+            DropArea {
+                objectName: "external-drop-" + editorGroup.region + "-" + editorGroup.dockGroupId
                 anchors.fill: parent
                 z: 250
                 keys: ["text/uri-list"]
-                onEntered: function(drag) { drag.accepted = true }
+                onEntered: function(drag) {
+                    drag.accepted = workbench && workbench.regionEnabled(editorGroup.region)
+                }
                 onDropped: function(drop) {
-                    let accepted = false
-                    for (let i = 0; i < drop.urls.length; ++i) {
-                        accepted = workbench.openDroppedFile(
-                            editorGroup.region,
-                            editorGroup.dockGroupId,
-                            drop.urls[i].toString(),
-                            editorGroup.dockDropWidth,
-                            editorGroup.height
-                        ) || accepted
-                    }
+                    const accepted = workbench.routeExternalDrop(
+                        editorGroup.region, editorGroup.dockGroupId, drop.urls
+                    )
                     drop.accepted = accepted
-                    dockDragState.finishDrop(accepted, "File drop rejected: choose a local file and compatible region")
+                    dockDragState.finishDrop(
+                        accepted,
+                        accepted ? "External payload forwarded to host" : "External drop target unavailable"
+                    )
                 }
             }
         }

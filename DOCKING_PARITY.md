@@ -11,8 +11,8 @@ validated recursive split/tab trees, constrained resize and docking operations,
 and versioned persistence. The Qt Quick shell composes host-selected editor,
 left, right, and panel containers with tab selection/reorder/close,
 cross-region docking, keyboard and pointer operations, panel
-placement/alignment/maximize, and portable layout snapshots whose storage is
-host-selected.
+placement/alignment/maximize, host-forwarded external URI drops, and portable
+layout snapshots whose storage is host-selected.
 `WorkbenchFeatures` defaults each region flag off; outer regions require the
 center editor, and the demo opts into all four explicitly.
 
@@ -127,7 +127,7 @@ parity.
 | P0 | Splitter drag | Resize split regions by dragging a visible divider with pointer feedback. | Done | Explicit SplitView handles provide hover/pressed color feedback, orientation-aware resize cursors, and accessible Splitter roles. Headless QML tests drag outer sidebar, secondary sidebar, panel (horizontal/vertical), and nested editor handles; constraints and persisted dimensions/ratios are verified. |
 | P1 | Whole-group drag | Move a complete editor/dock group while preserving its internal tabs and layout. | Done | Each group's drag handle moves it to another visible region as a separate group; tabs, active item, unaffected source splits, and target tree are covered by headless QML/model tests. |
 | P1 | Cancel and invalid drops | Escape/cancel restores the original layout; invalid drops produce no partial mutation. | Done | Escape cancels tab and whole-group drags without mutation. Undersized tab/group targets reject atomically and show feedback; headless QML tests cover both drag types. |
-| P1 | External file drop | Accept file URLs from the operating system where appropriate and open or add them according to the target. | Done | File URLs are validated as existing local files, opened once with stable path-based IDs, and added to the receiving group across workbench regions; invalid URLs and undersized targets are non-mutating. Backend and synthetic QML drop-event tests cover these paths. |
+| P1 | External payload drop | Route an external URI-list payload to the host with its receiving region and group. | Done | `WorkbenchModel.externalDropReceived` forwards the URI list unchanged after validating the target. The host chooses how to interpret it; QML/model tests verify the payload and confirm drops do not mutate layout state. |
 | P2 | Tear-off/floating drop | Dropping outside the main window can detach supported content into a native floating window. | Done | Dragging a dock group beyond the workbench creates a native floating window; required regions keep their last group. QML tests cover detach and Dock Back. |
 
 ### 6. Layout persistence and recovery

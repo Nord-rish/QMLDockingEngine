@@ -2,7 +2,6 @@
 
 import json
 import os
-import tempfile
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
@@ -376,7 +375,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
         self.assertEqual(layout.root.items, [])
         self.assertTrue(self._item("editor-group-main").isVisible())
-        self.assertTrue(self._item("file-drop-editor-main").isVisible())
+        self.assertTrue(self._item("external-drop-editor-main").isVisible())
         self.assertTrue(self._item("add-tab-editor-main").isVisible())
 
         def click(item):
@@ -1940,31 +1939,30 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertNotIn("welcome", self.workbench._layouts["panel"].items)
         self.assertIn("too small", self._item("dock-feedback-label").property("text"))
 
-    def test_external_file_url_drop_creates_a_file_tab(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "dropped.txt"
-            path.write_text("drop test", encoding="utf-8")
-            mime_data = QMimeData()
-            mime_data.setUrls([QUrl.fromLocalFile(str(path))])
-            group = self._item("editor-group-main")
-            self.assertTrue(self._item("file-drop-editor-main").isVisible())
-            position = group.mapToScene(QPointF(group.width() / 2, group.height() / 2))
+    def test_external_url_drop_forwards_payload_without_creating_tabs(self):
+        before = self.workbench.serializeLayout()
+        received = QSignalSpy(self.workbench.externalDropReceived)
+        mime_data = QMimeData()
+        urls = [QUrl("file:///host-owned/path.txt"), QUrl("https://example.test/item")]
+        mime_data.setUrls(urls)
+        group = self._item("editor-group-main")
+        self.assertTrue(self._item("external-drop-editor-main").isVisible())
+        position = group.mapToScene(QPointF(group.width() / 2, group.height() / 2))
 
-            enter = QDragEnterEvent(position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
-            QCoreApplication.sendEvent(self.window, enter)
-            move = QDragMoveEvent(position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
-            QCoreApplication.sendEvent(self.window, move)
-            drop = QDropEvent(position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
-            QCoreApplication.sendEvent(self.window, drop)
-            QTest.qWait(60)
+        enter = QDragEnterEvent(position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
+        QCoreApplication.sendEvent(self.window, enter)
+        move = QDragMoveEvent(position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
+        QCoreApplication.sendEvent(self.window, move)
+        drop = QDropEvent(position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
+        QCoreApplication.sendEvent(self.window, drop)
+        QTest.qWait(60)
 
-            self.assertTrue(drop.isAccepted())
-            file_item = next(
-                item for item in self.workbench._layouts["editor"].items.values()
-                if item.metadata.get("path") == str(path)
-            )
-            self.assertEqual(file_item.title, "dropped.txt")
-            self.assertIn(file_item.id, [row["itemId"] for row in self.workbench.tabRows("editor")])
+        self.assertTrue(drop.isAccepted())
+        self.assertEqual(received.count(), 1)
+        region, group_id, payload = received.at(0)
+        self.assertEqual((region, group_id), ("editor", "main"))
+        self.assertEqual([url.toString() for url in payload], [url.toString() for url in urls])
+        self.assertEqual(self.workbench.serializeLayout(), before)
 
     def test_rejected_cross_region_drop_to_secondary_shows_feedback(self):
         self.window.resize(1800, self.window.height())

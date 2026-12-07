@@ -46,6 +46,10 @@ Cleanup point 5 is complete: `serializeLayout()` provides a portable JSON
 snapshot and `restoreLayout()` validates/restores it. The library/demo no longer
 chooses QSettings, workspace/user scope, automatic saves, or named-preset policy.
 
+Cleanup point 7 is complete: external URI-list drops are forwarded unchanged
+with their destination region/group through `externalDropReceived`; the host
+owns payload interpretation.
+
 Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` passes 164 tests. The same virtual environment's `python -m compileall -q src tests benchmarks` also passes. The QML tests use the offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 
 ## Docking coverage

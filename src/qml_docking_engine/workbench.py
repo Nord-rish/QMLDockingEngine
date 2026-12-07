@@ -1,15 +1,13 @@
 """Initial single-window workbench state exposed to Qt Quick."""
 
 import copy
-import hashlib
 import json
 import math
-import os
 import uuid
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, QObject, Property, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, QObject, Property, Qt, Signal, Slot
 
 from .model import DOCK_TARGETS, DockItem, DockLayout, GroupNode, SplitNode, WorkbenchLayout
 
@@ -181,6 +179,7 @@ class WorkbenchModel(QObject):
     panelTabsChanged = Signal()
     hiddenViewsChanged = Signal()
     itemActionTriggered = Signal(str, str, str)
+    externalDropReceived = Signal(str, str, "QVariantList")
     itemPaneNavigationRequested = Signal(str, str, int, str, str)
     floatingGroupsChanged = Signal()
     sidebarTreeChanged = Signal()
@@ -871,86 +870,18 @@ class WorkbenchModel(QObject):
         )
         return True
 
-    @Slot(str, str, str, result=bool)
-    @Slot(str, str, str, float, float, result=bool)
-    def openDroppedFile(
-        self,
-        region: str,
-        group_id: str,
-        file_url: str,
-        target_width: float = 0,
-        target_height: float = 0,
-    ) -> bool:
-        """Open a local file URL as a dock item in the region/group receiving it."""
-        if region not in self._layouts or not self._region_enabled(region) or not isinstance(file_url, str):
+    @Slot(str, str, "QVariantList", result=bool)
+    def routeExternalDrop(self, region: str, group_id: str, payload: list) -> bool:
+        """Forward a URI-list drop unchanged for the host to interpret."""
+        if region not in self._layouts or not self._region_enabled(region):
+            return False
+        if not isinstance(payload, (list, tuple)) or not payload:
             return False
         try:
-            url = QUrl(file_url)
-            if not url.isValid() or url.scheme().lower() != "file":
-                return False
-            path = os.path.realpath(url.toLocalFile())
-            if not path or not os.path.isfile(path):
-                return False
-            target_layout = self._layouts[region]
-            target_layout._find_group(group_id)
-        except (OSError, ValueError):
-            return False
-
-        path_key = os.path.normcase(path).encode("utf-8")
-        item_id = "file-{}".format(hashlib.sha256(path_key).hexdigest())
-        for source_region, source_layout in self._layouts.items():
-            if item_id not in source_layout.items:
-                continue
-            existing_path = source_layout.items[item_id].metadata.get("path")
-            if (
-                not isinstance(existing_path, str)
-                or os.path.normcase(existing_path) != os.path.normcase(path)
-            ):
-                return False
-            source_group = source_layout._find_item_group(item_id)
-            if source_region == region and source_group.id == group_id:
-                return self.selectRegionGroupItem(region, group_id, item_id)
-            moved = self.dockItemToGroup(
-                source_region,
-                item_id,
-                region,
-                group_id,
-                "",
-                False,
-                target_width,
-                target_height,
-            )
-            if moved and item_id in self._hidden_items:
-                self.setItemVisible(region, item_id, True)
-            return moved
-
-        title = os.path.basename(path) or path
-        group = target_layout._find_group(group_id)
-        existing_titles = {target_layout.items[existing].title for existing in group.items}
-        base_title = title
-        suffix = 2
-        while title in existing_titles:
-            title = "{} ({})".format(base_title, suffix)
-            suffix += 1
-        item = DockItem(
-            item_id,
-            title,
-            min_width=180,
-            min_height=120,
-            metadata={"path": path},
-            icon="▤",
-            content=path,
-            allowed_targets=list(DOCK_TARGETS),
-        )
-        if not self._region_group_drop_fits(
-            target_layout, group, None, item, "", target_width, target_height
-        ):
-            return False
-        try:
-            target_layout.add_item(item, group_id)
+            self._layouts[region]._find_group(group_id)
         except ValueError:
             return False
-        self._emit_region_changed(region)
+        self.externalDropReceived.emit(region, group_id, list(payload))
         return True
 
     @Slot(str, str, bool, result=bool)

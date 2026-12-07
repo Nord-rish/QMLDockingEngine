@@ -17,7 +17,7 @@ is a scope guide, not authorization to start every item.
 | 4 | Presentation preferences: compact density and reduced-motion policy | These are style/platform preferences, not dock-tree or layout state. | Keep density metrics and reduced-motion preference in host-supplied presentation configuration, not `WorkbenchModel`; provide library defaults and regular-to-compact fallback. Keep the demo toggle as an example; avoid expanding this into a broader theming roadmap. | Done |
 | 5 | Persistence policy: workspace/user QSettings selection and preset UI | Layout serialization is core; deciding storage scope, workspace identity, and preset UX is host policy. | Provide a portable, versioned layout snapshot and restore/validation API. Do not select storage, workspace scope, automatic-save policy, or preset management in the library/demo. | Done |
 | 6 | Host-configurable region availability | Requiring every editor and outer region makes hosts adopt a fixed workbench layout. | Add independent, default-off flags for the center editor, left area, right area, and panel area. Side/panel areas depend on the center editor; the demo explicitly opts into its full layout. Keep feature flags out of persisted layout state. | Done |
-| 7 | File-URL interpretation on external drops | Drop targeting is docking behavior; turning a local URL into an opened file item is host integration. | Keep generic drop payload/target handling; delegate payload interpretation to the host. | Not started |
+| 7 | File-URL interpretation on external drops | Drop targeting is docking behavior; turning a local URL into an opened file item is host integration. | Keep generic URI-list drop targeting and forward the payload with its destination to the host; do not inspect paths or create file items. | Done |
 
 ## Research notes
 
@@ -61,6 +61,10 @@ Point 5 is complete: `WorkbenchModel` exposes a versioned JSON snapshot through
 `serializeLayout()` and validates it through `restoreLayout()`. The engine and
 demo do not choose a storage backend, workspace identity, automatic-save policy,
 or preset UI; hosts own those decisions.
+
+Point 7 is complete: external URI-list drops are routed to an enabled region and
+group through `externalDropReceived`. The payload is forwarded unchanged; the
+engine does not inspect local paths or create file-backed dock items.
 
 The common product boundary is dock-item/layout mechanics versus host-provided
 content and application navigation. These references are behavioral research;

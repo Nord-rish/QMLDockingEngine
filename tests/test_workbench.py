@@ -1,7 +1,5 @@
 import json
-import tempfile
 import unittest
-from pathlib import Path
 
 from PySide6.QtCore import QUrl
 from PySide6.QtTest import QSignalSpy
@@ -537,38 +535,22 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(self.workbench.dropItem("unknown-region", "welcome", "readme", False))
         self.assertEqual([tab["itemId"] for tab in self.workbench.tabRows("editor")], before)
 
-    def test_external_file_drop_validates_target_and_reuses_open_file(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "notes.md"
-            path.write_text("sample file", encoding="utf-8")
-            file_url = QUrl.fromLocalFile(str(path)).toString()
-            before = self.workbench.serializeLayout()
+    def test_external_drop_forwards_payload_without_interpreting_it(self):
+        urls = [QUrl("file:///host-owned/path"), QUrl("https://example.test/item")]
+        before = self.workbench.serializeLayout()
+        received = QSignalSpy(self.workbench.externalDropReceived)
 
-            self.assertFalse(self.workbench.openDroppedFile("invalid", "main", file_url, 500, 300))
-            self.assertFalse(self.workbench.openDroppedFile("editor", "missing", file_url, 500, 300))
-            self.assertFalse(self.workbench.openDroppedFile("editor", "main", "https://example.test/a", 500, 300))
-            self.assertFalse(
-                self.workbench.openDroppedFile("editor", "main", QUrl.fromLocalFile(str(path) + ".missing").toString(), 500, 300)
-            )
-            self.assertFalse(self.workbench.openDroppedFile("editor", "main", file_url, 120, 300))
-            self.assertFalse(self.workbench.openDroppedFile("editor", "main", file_url, 500, 100))
-            self.assertEqual(self.workbench.serializeLayout(), before)
+        self.assertFalse(self.workbench.routeExternalDrop("invalid", "main", urls))
+        self.assertFalse(self.workbench.routeExternalDrop("editor", "missing", urls))
+        self.assertFalse(self.workbench.routeExternalDrop("editor", "main", []))
+        self.assertTrue(self.workbench.routeExternalDrop("editor", "main", urls))
 
-            self.assertTrue(self.workbench.openDroppedFile("editor", "main", file_url, 500, 300))
-            editor_layout = self.workbench._layouts["editor"]
-            file_id = next(item_id for item_id, item in editor_layout.items.items() if item.metadata.get("path") == str(path))
-            self.assertEqual(editor_layout.items[file_id].title, "notes.md")
-            self.assertEqual(editor_layout.items[file_id].content, str(path))
-            self.assertTrue(self.workbench.openDroppedFile("editor", "main", file_url, 500, 300))
-            self.assertEqual(sum(item.metadata.get("path") == str(path) for layout in self.workbench._layouts.values()
-                                 for item in layout.items.values()), 1)
-
-            self.assertTrue(self.workbench.openDroppedFile("sidebar", "main", file_url, 500, 300))
-            self.assertNotIn(file_id, self.workbench._layouts["editor"].items)
-            self.assertEqual(self.workbench._layouts["sidebar"].items[file_id].metadata["path"], str(path))
-            restored = full_workbench()
-            self.assertTrue(restored.restoreLayout(self.workbench.serializeLayout()))
-            self.assertEqual(restored._layouts["sidebar"].items[file_id].metadata["path"], str(path))
+        self.assertEqual(received.count(), 1)
+        region, group_id, payload = received.at(0)
+        self.assertEqual((region, group_id), ("editor", "main"))
+        self.assertEqual(payload, urls)
+        self.assertEqual(self.workbench.serializeLayout(), before)
+        self.assertFalse(hasattr(self.workbench, "openDroppedFile"))
 
     def test_move_item_between_regions_updates_both_models(self):
         self.assertTrue(self.workbench.moveItemToRegion("sidebar", "search", "panel"))
