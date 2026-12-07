@@ -16,7 +16,7 @@ is a scope guide, not authorization to start every item.
 | 3 | Workbench modes and chrome: Focus/Zen, full screen, status bar | Window modes and status-bar chrome belong to an embedding application, not the dock tree. | Remove from the demo; let the embedding application own window mode and chrome policy. | Done |
 | 4 | Presentation preferences: compact density and reduced-motion policy | These are style/platform preferences; the engine should expose transitions/styles that a host may control. | Keep presentation policy out of core model and avoid roadmap expansion here. | Not started |
 | 5 | Persistence policy: workspace/user QSettings selection and preset UI | Layout serialization is core; deciding storage scope, workspace identity, and preset UX is host policy. Named layout snapshots themselves are common docking features. | Separate generic save/restore from app-specific settings and preset UI. | Not started |
-| 6 | IDE-specific region conventions: secondary sidebar opposite primary, panel alignment | Multiple regions and placement are docking behavior; naming/forcing one specific IDE arrangement is host convention. | Keep generic region composition; avoid requiring the VS Code-specific arrangement. | Not started |
+| 6 | Host-configurable region availability | Requiring every editor and outer region makes hosts adopt a fixed workbench layout. | Add independent, default-off flags for the center editor, left area, right area, and panel area. Side/panel areas depend on the center editor; the demo explicitly opts into its full layout. Keep feature flags out of persisted layout state. | Done |
 | 7 | File-URL interpretation on external drops | Drop targeting is docking behavior; turning a local URL into an opened file item is host integration. | Keep generic drop payload/target handling; delegate payload interpretation to the host. | Not started |
 
 ## Research notes
@@ -50,6 +50,7 @@ Region availability is host configuration: `WorkbenchFeatures` independently
 gates the center editor, left area, right area, and panel area. Flags default to
 off, side/panel areas depend on the center editor, and the demo explicitly opts
 into its full layout. Feature flags are not stored in layout persistence.
+This completes cleanup point 6.
 
 The common product boundary is dock-item/layout mechanics versus host-provided
 content and application navigation. These references are behavioral research;

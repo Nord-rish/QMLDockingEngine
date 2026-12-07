@@ -31,7 +31,7 @@ Cleanup point 3 is complete: Focus/Zen mode, the Full Screen toggle, and Status
 Bar chrome were removed from the demo shell; window modes and status chrome are
 left to the embedding application.
 
-Region feature gating is complete: `WorkbenchFeatures` defaults the center,
+Cleanup point 6 is complete: `WorkbenchFeatures` defaults the center,
 left, right, and panel flags off; side/panel areas depend on the center editor.
 The demo explicitly enables all four. Disabled-region QML controls and model
 operations are gated, and feature flags remain host configuration rather than
