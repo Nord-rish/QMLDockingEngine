@@ -11,6 +11,7 @@ from .workbench import WorkbenchFeatures, WorkbenchModel
 from .persistence import restore_layout, save_layout as save_workbench_layout
 from .presets import LayoutPresetStore
 from .motion import system_prefers_reduced_motion
+from .presentation import DockingPresentation
 
 
 def main() -> int:
@@ -37,6 +38,7 @@ def main() -> int:
         system_prefers_reduced_motion()
         if args.reduced_motion is None else args.reduced_motion
     )
+    presentation = DockingPresentation(reduced_motion=reduced_motion)
 
     def save_layout() -> None:
         save_workbench_layout(settings, workbench.serializeLayout(), args.workspace)
@@ -44,7 +46,7 @@ def main() -> int:
     app.aboutToQuit.connect(save_layout)
     engine.rootContext().setContextProperty("workbench", workbench)
     engine.rootContext().setContextProperty("presets", presets)
-    engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
+    engine.rootContext().setContextProperty("presentation", presentation)
 
     # Keep the extracted resource alive for as long as Qt may need the file.
     with as_file(files("qml_docking_engine").joinpath("Main.qml")) as qml_file:

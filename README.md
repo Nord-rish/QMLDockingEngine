@@ -23,6 +23,8 @@ currently provides:
   focused tab, and Alt+Arrow reorders it while preserving focus.
 - Optional Centered Editor mode constrains editor-group content width without
   changing dock ownership or saved split dimensions; it is off by default.
+- Host-configurable regular/compact presentation metrics and reduced-motion
+  preference, separate from persisted docking layout state.
 - Versioned layout persistence through `QSettings`, including migration of
   older saved workbench layouts.
 
@@ -137,6 +139,24 @@ Editor items may opt into in-item splitting with `"supports_split": true`.
 `WorkbenchModel.setItemSplitMode` selects `"synchronized"` or `"independent"`
 panes; subscribe to `itemPaneNavigationRequested` to route pane navigation to
 the host's actual content renderer. The mode is persisted with the item.
+
+Presentation is configured separately from `WorkbenchModel`:
+
+```python
+from qml_docking_engine import DockingPresentation
+
+presentation = DockingPresentation(metrics={
+    "tabStripHeight": {"regular": 40, "compact": 32},
+    "toolbarSpacing": {"regular": 8},
+})
+```
+
+Metric overrides are per component. An omitted metric uses the library's
+density-specific default; if only its regular value is supplied, that value is
+also used in compact density. A compact-only value leaves the regular default
+unchanged. Pass this object to QML as the `presentation` context property. The
+demo selects reduced-motion preference from the platform, environment, or CLI;
+other hosts can set `reduced_motion` when constructing `DockingPresentation`.
 
 ## Tests and project notes
 

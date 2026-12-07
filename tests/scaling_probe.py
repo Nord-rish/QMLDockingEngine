@@ -13,6 +13,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
+from qml_docking_engine.presentation import DockingPresentation
 
 try:
     from .workbench_test_support import full_workbench
@@ -36,9 +37,11 @@ def find_item(root, object_name):
 def main():
     app = QGuiApplication(sys.argv[:1])
     workbench = full_workbench()
+    presentation = DockingPresentation()
     split_id = workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("workbench", workbench)
+    engine.rootContext().setContextProperty("presentation", presentation)
     main_qml = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
     engine.load(QUrl.fromLocalFile(str(main_qml)))
     roots = engine.rootObjects()

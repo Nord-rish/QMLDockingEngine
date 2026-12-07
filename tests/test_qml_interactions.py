@@ -35,6 +35,7 @@ from PySide6.QtTest import QSignalSpy, QTest
 
 from qml_docking_engine.model import GroupNode, SplitNode
 from qml_docking_engine.presets import LayoutPresetStore
+from qml_docking_engine.presentation import DockingPresentation
 from qml_docking_engine.workbench import WorkbenchFeatures, WorkbenchModel
 
 try:
@@ -55,6 +56,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.engine = None
         self.window = None
         self.workbench = None
+        self.presentation = None
         self._settings_directory = tempfile.TemporaryDirectory()
         settings_path = Path(self._settings_directory.name) / "settings.ini"
         self.settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
@@ -65,12 +67,13 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self._close_workbench()
         self._settings_directory.cleanup()
 
-    def _open_workbench(self, workbench=None, reduced_motion=False):
+    def _open_workbench(self, workbench=None, reduced_motion=False, presentation=None):
         self.workbench = workbench or full_workbench()
+        self.presentation = presentation or DockingPresentation(reduced_motion=reduced_motion)
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("workbench", self.workbench)
         self.engine.rootContext().setContextProperty("presets", self.presets)
-        self.engine.rootContext().setContextProperty("reducedMotionPreference", reduced_motion)
+        self.engine.rootContext().setContextProperty("presentation", self.presentation)
         self.engine.load(QUrl.fromLocalFile(str(QML_PATH)))
         roots = self.engine.rootObjects()
         self.assertTrue(roots, "Main.qml should load successfully")
@@ -88,6 +91,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.engine = None
         self.window = None
         self.workbench = None
+        self.presentation = None
 
     def _visual_items(self):
         root = next(
@@ -1709,7 +1713,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(content.width(), group.width())
         self.assertEqual(self.workbench.serializeLayout(), before)
 
-    def test_compact_mode_reduces_control_spacing_without_changing_layout_state(self):
+    def test_compact_density_uses_host_metrics_without_changing_layout_state(self):
         self.window.resize(2000, self.window.height())
         self.workbench.setRegionVisible("secondary", True)
         split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
@@ -1719,7 +1723,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         normal_strip_height = self._item("tab-strip-editor-main").height()
         split_sizes = list(self.workbench._layouts["editor"]._find_split(split_id).sizes)
 
-        self.workbench.setCompactMode(True)
+        self.presentation.setDensity("compact")
         QTest.qWait(50)
         self.assertLess(self._item("dock-tab-editor-welcome").height(), normal_tab_height)
         self.assertLess(self._item("tab-strip-editor-main").height(), normal_strip_height)
@@ -1729,10 +1733,31 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(self.workbench._layouts["editor"]._find_split(split_id).sizes, split_sizes)
         self.assertEqual(self.workbench.serializeLayout(), before)
 
-        self.workbench.setCompactMode(False)
+        self.presentation.setDensity("regular")
         QTest.qWait(50)
         self.assertEqual(self._item("tab-strip-editor-main").height(), normal_strip_height)
         self.assertEqual(self.workbench.serializeLayout(), before)
+
+    def test_host_density_metrics_drive_qml_component_sizes(self):
+        self._close_workbench()
+        presentation = DockingPresentation(metrics={
+            "tabStripHeight": {"regular": 42},
+            "toolbarSpacing": {"regular": 9},
+        })
+        self._open_workbench(presentation=presentation)
+        QTest.qWait(50)
+        strip = self._item("tab-strip-editor-main")
+        self.assertAlmostEqual(strip.height(), 42, delta=1)
+
+        presentation.setDensity("compact")
+        QTest.qWait(50)
+        self.assertAlmostEqual(strip.height(), 42, delta=1)
+        toggle = self._item("compact-mode-toggle-button")
+        self.assertTrue(toggle.property("checked"))
+
+        presentation.setDensity("regular")
+        QTest.qWait(50)
+        self.assertFalse(toggle.property("checked"))
 
     def test_system_reduced_motion_disables_centered_layout_animation(self):
         self._close_workbench()

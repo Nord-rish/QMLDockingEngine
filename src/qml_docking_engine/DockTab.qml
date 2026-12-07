@@ -19,7 +19,7 @@ Item {
     property bool groupLocked: false
     property bool supportsSplit: false
     property string splitMode: "none"
-    property bool compactMode: false
+    required property var metrics
     required property int index
     required property int tabCount
     required property QtObject dragState
@@ -333,11 +333,11 @@ Item {
         Button {
             id: tabButton
             Layout.fillWidth: true
-            Layout.preferredHeight: root.compactMode ? 28 : -1
-            leftPadding: root.compactMode ? 8 : 12
-            rightPadding: root.compactMode ? 8 : 12
+            Layout.preferredHeight: root.metrics.tabButtonHeight
+            leftPadding: root.metrics.tabButtonHorizontalPadding
+            rightPadding: root.metrics.tabButtonHorizontalPadding
             text: root.icon ? root.icon + " " + root.title : root.title
-            font.pixelSize: root.compactMode ? 12 : 14
+            font.pixelSize: root.metrics.tabButtonFontSize
             checkable: true
             checked: root.selected
             Accessible.role: Accessible.PageTab
@@ -425,8 +425,8 @@ Item {
         ToolButton {
             objectName: "pin-tab-" + root.region + "-" + root.itemId
             visible: root.region === "editor"
-            Layout.preferredWidth: root.compactMode ? 26 : -1
-            Layout.preferredHeight: root.compactMode ? 26 : -1
+            Layout.preferredWidth: root.metrics.tabActionButtonWidth
+            Layout.preferredHeight: root.metrics.tabActionButtonHeight
             checkable: true
             checked: root.pinned
             text: root.pinned ? "●" : "○"
@@ -438,8 +438,8 @@ Item {
 
         ToolButton {
             objectName: "move-tab-left-" + root.region + "-" + root.itemId
-            Layout.preferredWidth: root.compactMode ? 26 : -1
-            Layout.preferredHeight: root.compactMode ? 26 : -1
+            Layout.preferredWidth: root.metrics.tabActionButtonWidth
+            Layout.preferredHeight: root.metrics.tabActionButtonHeight
             text: "‹"
             enabled: root.index > 0
             Accessible.name: "Move " + root.title + " left"
@@ -450,8 +450,8 @@ Item {
 
         ToolButton {
             objectName: "move-tab-right-" + root.region + "-" + root.itemId
-            Layout.preferredWidth: root.compactMode ? 26 : -1
-            Layout.preferredHeight: root.compactMode ? 26 : -1
+            Layout.preferredWidth: root.metrics.tabActionButtonWidth
+            Layout.preferredHeight: root.metrics.tabActionButtonHeight
             text: "›"
             enabled: root.index < root.tabCount - 1
             Accessible.name: "Move " + root.title + " right"
@@ -462,8 +462,8 @@ Item {
 
         ToolButton {
             objectName: "close-tab-" + root.region + "-" + root.itemId
-            Layout.preferredWidth: root.compactMode ? 26 : -1
-            Layout.preferredHeight: root.compactMode ? 26 : -1
+            Layout.preferredWidth: root.metrics.tabActionButtonWidth
+            Layout.preferredHeight: root.metrics.tabActionButtonHeight
             text: "×"
             enabled: root.closable
             visible: root.closeBehavior !== "none"

@@ -8,8 +8,8 @@ ApplicationWindow {
     visible: true
     width: 1200
     height: 760
-    property bool compactMode: workbench && workbench.compactMode
-    property bool systemReducedMotion: reducedMotionPreference
+    property var metrics: presentation.metrics
+    property bool systemReducedMotion: presentation.reducedMotion
     minimumWidth: Math.max(720,
                             (workbench && workbench.sidebarVisible ? workbench.sidebarMinimumWidth : 0) +
                             (workbench && workbench.secondaryVisible ? workbench.secondaryMinimumWidth : 0) + 6 +
@@ -684,7 +684,7 @@ ApplicationWindow {
             Accessible.name: "Workbench controls"
             RowLayout {
                 anchors.fill: parent
-                spacing: window.compactMode ? 2 : 6
+                spacing: window.metrics.toolbarSpacing
                 ToolButton {
                     objectName: "toggle-sidebar-button"
                     visible: workbench && workbench.regionEnabled("sidebar")
@@ -793,10 +793,10 @@ ApplicationWindow {
                     objectName: "compact-mode-toggle-button"
                     text: "Compact Mode"
                     checkable: true
-                    checked: window.compactMode
+                    checked: presentation.compactMode
                     Accessible.name: "Compact workbench spacing"
                     Accessible.description: checked ? "Compact spacing enabled" : "Default spacing enabled"
-                    onClicked: workbench.setCompactMode(!workbench.compactMode)
+                    onClicked: presentation.setCompactMode(!presentation.compactMode)
                 }
                 ToolButton {
                     objectName: "manage-layout-presets-button"
@@ -828,8 +828,8 @@ ApplicationWindow {
             Layout.fillHeight: true
             handle: Rectangle {
                 objectName: "workbench-splitter-handle"
-                implicitWidth: 6
-                implicitHeight: 6
+                implicitWidth: window.metrics.workbenchSplitterThickness
+                implicitHeight: window.metrics.workbenchSplitterThickness
                 color: SplitHandle.pressed ? "#007acc" : splitterHover.hovered ? "#666666" : "#3e3e42"
                 Accessible.name: "Workbench region splitter"
                 Accessible.role: Accessible.Splitter
@@ -977,11 +977,11 @@ ApplicationWindow {
                     text: sideBarPane.region === "sidebar" ? "PRIMARY SIDEBAR" : "SECONDARY SIDEBAR"
                     color: "#bbbbbb"
                     font.bold: true
-                    font.pixelSize: 11
-                    leftPadding: window.compactMode ? 10 : 14
-                    rightPadding: window.compactMode ? 10 : 14
-                    topPadding: window.compactMode ? 8 : 14
-                    bottomPadding: window.compactMode ? 6 : 10
+                    font.pixelSize: window.metrics.sidebarHeadingFontSize
+                    leftPadding: window.metrics.sidebarHeadingLeftPadding
+                    rightPadding: window.metrics.sidebarHeadingRightPadding
+                    topPadding: window.metrics.sidebarHeadingTopPadding
+                    bottomPadding: window.metrics.sidebarHeadingBottomPadding
                 }
                 Loader {
                     Layout.fillWidth: true
@@ -1038,8 +1038,8 @@ ApplicationWindow {
             orientation: window.panelHorizontal ? Qt.Horizontal : Qt.Vertical
             handle: Rectangle {
                 objectName: "center-splitter-handle"
-                implicitWidth: 6
-                implicitHeight: 6
+                implicitWidth: window.metrics.panelSplitterThickness
+                implicitHeight: window.metrics.panelSplitterThickness
                 color: SplitHandle.pressed ? "#007acc" : splitterHover.hovered ? "#666666" : "#3e3e42"
                 Accessible.name: "Editor and panel splitter"
                 Accessible.role: Accessible.Splitter
@@ -1195,7 +1195,7 @@ ApplicationWindow {
                     Layout.rightMargin: editorGroup.region === "sidebar" ? 0 : 40
                     Layout.preferredHeight: editorGroup.region === "sidebar"
                                             ? (item ? item.implicitHeight : 0)
-                                            : (window.compactMode ? 30 : 38)
+                                            : window.metrics.tabStripHeight
                     property var nodeData: editorGroup.nodeData
                     property string region: editorGroup.region
                     property string groupId: editorGroup.dockGroupId
@@ -1235,7 +1235,7 @@ ApplicationWindow {
                                  editorGroup.activeSplitMode === "none"
                         anchors.centerIn: parent
                         width: Math.min(parent.width - 48, 640)
-                        spacing: window.compactMode ? 8 : 14
+                        spacing: window.metrics.contentCardSpacing
                         Label {
                             width: parent.width
                             text: editorGroup.activeTitle.length > 0
@@ -1243,7 +1243,7 @@ ApplicationWindow {
                                      ? editorGroup.activeTitle
                                      : editorGroup.activeTitle + " view") : ""
                             color: "#e5e5e5"
-                            font.pixelSize: window.compactMode ? 20 : 24
+                            font.pixelSize: window.metrics.contentTitleFontSize
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
                         }
@@ -1259,7 +1259,7 @@ ApplicationWindow {
                         RowLayout {
                             objectName: "item-toolbar-" + editorGroup.region + "-" + editorGroup.dockGroupId
                             width: parent.width
-                            spacing: window.compactMode ? 2 : 4
+                            spacing: window.metrics.itemToolbarSpacing
                             Repeater {
                                 model: editorGroup.activeActions.filter(function(action) {
                                     return action.placement === "toolbar"
@@ -1546,7 +1546,7 @@ ApplicationWindow {
             }
             ColumnLayout {
                 anchors.fill: parent
-                spacing: window.compactMode ? 0 : 4
+                spacing: window.metrics.floatingWindowSpacing
                 RowLayout {
                     Layout.fillWidth: true
                     Repeater {
@@ -1603,7 +1603,7 @@ ApplicationWindow {
             property bool groupLocked: false
             Accessible.name: region + " tabs"
             Accessible.role: Accessible.PageTabList
-            spacing: window.compactMode ? 0 : 1
+            spacing: window.metrics.horizontalTabSpacing
             Repeater {
                 id: horizontalGroupTabs
                 model: horizontalStrip.nodeData ? horizontalStrip.nodeData.tabs : []
@@ -1625,7 +1625,7 @@ ApplicationWindow {
                         groupLocked: tabData.groupLocked
                         supportsSplit: tabData.supportsSplit
                         splitMode: tabData.splitMode
-                        compactMode: window.compactMode
+                        metrics: window.metrics
                         closeBehavior: tabData.closeBehavior
                         selected: tabData.selected
                         closable: tabData.closable
@@ -1669,7 +1669,7 @@ ApplicationWindow {
             ToolButton {
                 objectName: "add-tab-" + horizontalStrip.region + "-" + horizontalStrip.groupId
                 text: "+"
-                Layout.preferredHeight: window.compactMode ? 28 : -1
+                Layout.preferredHeight: window.metrics.addTabButtonHeight
                 Accessible.name: "Add tab to " + horizontalStrip.region + " group"
                 Accessible.description: horizontalStrip.groupLocked
                                          ? "Group locked; new dock items cannot be added"
@@ -1694,7 +1694,7 @@ ApplicationWindow {
             property bool groupLocked: false
             Accessible.name: region + " tabs"
             Accessible.role: Accessible.PageTabList
-            spacing: window.compactMode ? 0 : 2
+            spacing: window.metrics.verticalTabSpacing
             Repeater {
                 id: verticalGroupTabs
                 model: verticalStrip.nodeData ? verticalStrip.nodeData.tabs : []
@@ -1716,7 +1716,7 @@ ApplicationWindow {
                         groupLocked: tabData.groupLocked
                         supportsSplit: tabData.supportsSplit
                         splitMode: tabData.splitMode
-                        compactMode: window.compactMode
+                        metrics: window.metrics
                         closeBehavior: tabData.closeBehavior
                         selected: tabData.selected
                         closable: tabData.closable
@@ -1743,7 +1743,7 @@ ApplicationWindow {
             ToolButton {
                 objectName: "add-tab-" + verticalStrip.region + "-" + verticalStrip.groupId
                 Layout.fillWidth: true
-                Layout.preferredHeight: window.compactMode ? 28 : -1
+                Layout.preferredHeight: window.metrics.addTabButtonHeight
                 text: "+"
                 Accessible.name: "Add tab to " + verticalStrip.region + " group"
                 Accessible.description: verticalStrip.groupLocked
@@ -1805,8 +1805,8 @@ ApplicationWindow {
             handle: Rectangle {
                 objectName: "splitter-handle-" + editorSplit.region + "-" +
                             (editorSplit.nodeData ? editorSplit.nodeData.id : "")
-                implicitWidth: 6
-                implicitHeight: 6
+                implicitWidth: window.metrics.nestedSplitterThickness
+                implicitHeight: window.metrics.nestedSplitterThickness
                 color: SplitHandle.pressed ? "#007acc" : splitterHover.hovered ? "#666666" : "#3e3e42"
                 Accessible.name: editorSplit.region + " group splitter"
                 Accessible.role: Accessible.Splitter

@@ -37,7 +37,12 @@ The demo explicitly enables all four. Disabled-region QML controls and model
 operations are gated, and feature flags remain host configuration rather than
 persisted layout state.
 
-Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` passes 160 tests. The same virtual environment's `python -m compileall -q src tests benchmarks` also passes. The QML tests use the offscreen Qt platform and may print harmless `propagateSizeHints` notices.
+Cleanup point 4 is complete: `DockingPresentation` keeps regular/compact
+component metrics and reduced-motion preference outside `WorkbenchModel` and
+layout persistence. Host metric overrides follow regular-to-compact fallback;
+library defaults apply when a host does not override a metric.
+
+Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` passes 166 tests. The same virtual environment's `python -m compileall -q src tests benchmarks` also passes. The QML tests use the offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 
 ## Docking coverage
 
@@ -58,7 +63,7 @@ Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.e
 
 The only tracked incomplete acceptance item is real screen-reader validation;
 automated Qt accessibility tests do not replace that manual check. Do not start
-cleanup point 4 or another cleanup item without confirmation.
+another cleanup item without confirmation.
 
 The panel-tab audit is complete. No new docking slice is pre-authorized; confirm
 the scope before starting additional work.

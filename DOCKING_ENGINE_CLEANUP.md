@@ -14,7 +14,7 @@ is a scope guide, not authorization to start every item.
 | 1 | Activity Bar, built-in view catalog/order manager, IDE-named defaults | Activity Bar and fixed Explorer/Search/Source Control/Outline/Timeline/Extensions identities describe a particular IDE shell. Docking frameworks host caller-supplied items instead. | Remove the Activity Bar and fixed catalog/order workflow; use neutral generic demo dock items. Keep generic tab creation, item descriptors, docking targets, and host-supplied items. Migrate old saved activity/catalog fields safely. | Done |
 | 2 | Editor/document semantics: centered editor, preview tabs, split-within-an-item | Centering and in-item panes affect content presentation, while preview-tab replacement is document/editor policy rather than dock-group lifecycle. | Keep Centered Editor as an opt-in presentation behavior and Split Within as an opt-in `DockItem` capability; remove Preview Tabs. Preserve generic pinned tabs and group/tab operations. | Done |
 | 3 | Workbench modes and chrome: Focus/Zen, full screen, status bar | Window modes and status-bar chrome belong to an embedding application, not the dock tree. | Remove from the demo; let the embedding application own window mode and chrome policy. | Done |
-| 4 | Presentation preferences: compact density and reduced-motion policy | These are style/platform preferences; the engine should expose transitions/styles that a host may control. | Keep presentation policy out of core model and avoid roadmap expansion here. | Not started |
+| 4 | Presentation preferences: compact density and reduced-motion policy | These are style/platform preferences, not dock-tree or layout state. | Keep density metrics and reduced-motion preference in host-supplied presentation configuration, not `WorkbenchModel`; provide library defaults and regular-to-compact fallback. Keep the demo toggle as an example; avoid expanding this into a broader theming roadmap. | Done |
 | 5 | Persistence policy: workspace/user QSettings selection and preset UI | Layout serialization is core; deciding storage scope, workspace identity, and preset UX is host policy. Named layout snapshots themselves are common docking features. | Separate generic save/restore from app-specific settings and preset UI. | Not started |
 | 6 | Host-configurable region availability | Requiring every editor and outer region makes hosts adopt a fixed workbench layout. | Add independent, default-off flags for the center editor, left area, right area, and panel area. Side/panel areas depend on the center editor; the demo explicitly opts into its full layout. Keep feature flags out of persisted layout state. | Done |
 | 7 | File-URL interpretation on external drops | Drop targeting is docking behavior; turning a local URL into an opened file item is host integration. | Keep generic drop payload/target handling; delegate payload interpretation to the host. | Not started |
@@ -51,6 +51,11 @@ gates the center editor, left area, right area, and panel area. Flags default to
 off, side/panel areas depend on the center editor, and the demo explicitly opts
 into its full layout. Feature flags are not stored in layout persistence.
 This completes cleanup point 6.
+
+Point 4 is complete: `DockingPresentation` owns density and reduced-motion
+preferences independently of `WorkbenchModel` and persisted layouts. Hosts may
+override regular/compact component metrics; omitted metrics use library defaults,
+and a regular-only override is shared by compact density.
 
 The common product boundary is dock-item/layout mechanics versus host-provided
 content and application navigation. These references are behavioral research;

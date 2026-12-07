@@ -151,7 +151,7 @@ parity.
 | P1 | Tab keyboard behavior | Support keyboard selection, close, and reorder where feasible; avoid trapping focus in dock chrome. | Done | Arrow keys select tabs, Alt+Arrow reorders and restores focus, and Ctrl+W closes and focuses the selected remainder. Tab order includes pin/move/close controls and group content; Shift+Tab leaves content and returns through the chrome. Regression tests cover traversal and focus restoration. |
 | P1 | Accessible semantics | Name regions and controls; expose selected/expanded state and logical tab order to assistive technology. | In progress | Regions, groups, tab lists/tabs, actions, and rejection alerts now expose roles/names and selected/expanded state. Qt accessibility-interface tests cover names, roles, checked/selected state, and focus order; real screen-reader testing remains outstanding. |
 | P1 | High-DPI and scaling | Controls, hit targets, and splitters remain usable at supported display scale factors. | Done | A subprocess QML smoke test at 125%, 150%, and 200% checks loaded panes, tab/button hit sizes, and a working editor splitter. |
-| P2 | Reduced-motion preference | Avoid or reduce layout animation when the system requests reduced motion. | Done | Centered-editor x/width transitions use zero duration when reduced motion is enabled. Startup detects Windows, GNOME, and macOS preferences with `QMLDOCKINGENGINE_REDUCED_MOTION` and `--reduced-motion`/`--no-reduced-motion` overrides; tests cover detection and animation gating. |
+| P2 | Reduced-motion preference | Avoid or reduce layout animation when the system requests reduced motion. | Done | `DockingPresentation.reducedMotion` is host-supplied presentation state; the demo detects Windows, GNOME, and macOS preferences with `QMLDOCKINGENGINE_REDUCED_MOTION` and `--reduced-motion`/`--no-reduced-motion` overrides. Tests cover detection and animation gating. |
 
 ### 8. Workbench modes and advanced behavior
 
@@ -159,7 +159,7 @@ parity.
 | --- | --- | --- | --- | --- |
 | P2 | Centered editor layout | Optionally constrain and center editor content without changing dock ownership or stored dimensions. | Done | Off by default; the demo exposes an opt-in toggle. The host can enable the behavior while split ratios, region sizes, item ownership, and serialized layout state remain unchanged. |
 | P2 | Floating windows | Detach supported groups/views into separate native windows, then re-dock or restore them. | Done | Floating group windows retain tabs/active selection and bounds, persist across startup restore, and Dock Back or window close returns the group to its source region. |
-| P2 | Density/compact mode | Offer compact/default spacing without changing the underlying layout model. | Done | Compact Mode reduces tab/control heights, strip spacing, and side headings as transient presentation state; serialized ownership and dimensions remain unchanged. |
+| P2 | Density/compact mode | Offer compact/default spacing without changing the underlying layout model. | Done | `DockingPresentation` resolves per-component regular/compact metrics without entering `WorkbenchModel` or layout persistence. Host overrides fall back to library defaults; regular-only overrides also apply in compact mode. |
 
 ### 9. Reliability and test coverage
 
