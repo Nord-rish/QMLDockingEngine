@@ -22,6 +22,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QAccessible,
+    QColor,
     QDragEnterEvent,
     QDragMoveEvent,
     QDropEvent,
@@ -38,9 +39,21 @@ from qml_docking_engine.presentation import DockingPresentation
 from qml_docking_engine.workbench import WorkbenchFeatures, WorkbenchModel
 
 try:
-    from .workbench_test_support import full_workbench
+    from .workbench_test_support import (
+        close_region_item,
+        drop_region_item,
+        full_workbench,
+        move_region_item,
+        select_region_item,
+    )
 except ImportError:
-    from workbench_test_support import full_workbench
+    from workbench_test_support import (
+        close_region_item,
+        drop_region_item,
+        full_workbench,
+        move_region_item,
+        select_region_item,
+    )
 
 
 QML_PATH = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
@@ -120,6 +133,8 @@ class QmlDockingInteractionTests(unittest.TestCase):
         cursor_handler = self.window.findChild(QObject, "dock-drag-cursor-handler")
         insertion_indicator = self._item("tab-insertion-indicator-sidebar-main")
         self.assertTrue(preview.isVisible())
+        self.assertGreaterEqual(preview.width(), 128)
+        self.assertLess(preview.width(), 360)
         self.assertIn("Sidebar Tab 1", preview_label.property("text"))
         self.assertTrue(insertion_indicator.isVisible())
         self.assertIsNotNone(cursor_handler)
@@ -128,6 +143,30 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
         QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
         QTest.qWait(40)
+
+        long_title = "A deliberately long dock item title " * 24
+        self.assertTrue(
+            self.workbench.addRegionGroupItem(
+                "sidebar", "main", "long-preview-title", long_title
+            )
+        )
+        QTest.qWait(30)
+        long_tab = self._item("dock-tab-sidebar-long-preview-title")
+        end = self._start_drag(long_tab, self._item("dock-tab-sidebar-search"))
+        preview = self._item("dock-tab-drag-preview")
+        self.assertEqual(preview.width(), 360)
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(30)
+
+        self.assertTrue(
+            self.workbench.addRegionGroupItem("sidebar", "main", "short-preview-title", "X")
+        )
+        QTest.qWait(30)
+        short_tab = self._item("dock-tab-sidebar-short-preview-title")
+        self._start_drag(short_tab, self._item("dock-tab-sidebar-search"))
+        self.assertEqual(self._item("dock-tab-drag-preview").width(), 128)
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(30)
 
     def test_cross_region_tabbar_drop_shows_insertion_position(self):
         self.window.resize(1800, self.window.height())
@@ -241,7 +280,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         ).mapToScene(QPointF(0, 0)).y()
         self.assertFalse(self._item("tab-overflow-editor-main").isVisible())
         self.window.resize(760, self.window.height())
-        QTest.qWait(50)
+        QTest.qWait(100)
         viewport = self._item("tab-viewport-editor-main")
         overflow_button = self._item("tab-overflow-editor-main")
         scrollbar = self._item("tab-scrollbar-editor-main")
@@ -279,8 +318,13 @@ class QmlDockingInteractionTests(unittest.TestCase):
             False,
         )
         QCoreApplication.sendEvent(self.window, wheel)
-        QTest.qWait(20)
+        QTest.qWait(140)
         self.assertGreater(viewport.property("contentX"), initial_scroll)
+        self.assertLess(
+            viewport.property("contentX") - initial_scroll,
+            220,
+            "one wheel notch must scroll less than a tab",
+        )
         scroll_range = viewport.property("contentWidth") - viewport.width()
         expected_position = viewport.property("contentX") / scroll_range
         thumb = self._item("tab-scrollbar-thumb-editor-main")
@@ -336,6 +380,12 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertFalse(vertical_overflow.isVisible())
         self.assertEqual(horizontal_scrollbar.opacity(), 0)
 
+    def test_surface_palette_can_be_overridden_by_host(self):
+        surface = self._item("Main")
+        self.assertEqual(surface.property("accentColor"), QColor("#75a7e8"))
+        self.assertTrue(surface.setProperty("accentColor", QColor("#123456")))
+        self.assertEqual(surface.property("accentColor"), QColor("#123456"))
+
     def test_vertical_tab_overflow_menu_selects_and_reveals_any_tab(self):
         item_ids = []
         for index in range(16):
@@ -353,6 +403,32 @@ class QmlDockingInteractionTests(unittest.TestCase):
         overflow_button = self._item("tab-overflow-sidebar-main")
         self.assertTrue(overflow_button.isVisible())
         self.assertGreater(viewport.property("contentHeight"), viewport.height())
+
+        start_scroll = viewport.property("contentY")
+        wheel_position = viewport.mapToScene(
+            QPointF(viewport.width() / 2, viewport.height() / 2)
+        )
+        QCoreApplication.sendEvent(
+            self.window,
+            QWheelEvent(
+                wheel_position,
+                wheel_position,
+                QPoint(0, 0),
+                QPoint(0, -120),
+                Qt.NoButton,
+                Qt.NoModifier,
+                Qt.ScrollPhase.ScrollUpdate,
+                False,
+            ),
+        )
+        QTest.qWait(140)
+        wheel_distance = abs(viewport.property("contentY") - start_scroll)
+        self.assertGreater(wheel_distance, 0)
+        self.assertLess(
+            wheel_distance,
+            self._item("dock-tab-sidebar-" + item_ids[-1]).height(),
+            "one wheel notch must scroll less than a tab",
+        )
 
         button_position = overflow_button.mapToScene(
             QPointF(overflow_button.width() / 2, overflow_button.height() / 2)
@@ -627,7 +703,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
             item.objectName() == "dock-tab-editor-" + temporary_id for item in self._visual_items()
         ))
 
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         nested_state = self.workbench.serializeLayout()
         self.assertTrue(self.workbench.restoreLayout(default))
         QTest.qWait(60)
@@ -671,7 +747,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
     def test_hide_and_restore_dock_item_from_toolbar(self):
         self.window.resize(1600, self.window.height())
         QTest.qWait(40)
-        self.assertTrue(self.workbench.selectItem("sidebar", "search"))
+        self.assertTrue(select_region_item(self.workbench, "sidebar", "search"))
         QTest.qWait(40)
         search = self._item("dock-tab-sidebar-search")
         position = search.mapToScene(QPointF(search.width() / 2, search.height() / 2))
@@ -928,7 +1004,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(welcome_accessible.state().checked)
         self.assertFalse(readme_accessible.state().checked)
 
-        self.assertTrue(self.workbench.selectItem("editor", "readme"))
+        self.assertTrue(select_region_item(self.workbench, "editor", "readme"))
         QTest.qWait(30)
         welcome = self._item("dock-tab-editor-welcome").property("focusItem")
         readme = self._item("dock-tab-editor-readme").property("focusItem")
@@ -1079,8 +1155,8 @@ class QmlDockingInteractionTests(unittest.TestCase):
             item_id for item_id, item in self.workbench._layouts["editor"].items.items()
             if item.title == "Notes"
         )
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
-        self.workbench.splitEditorGroup("main", notes_id, "main", "vertical", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", notes_id, "main", "vertical", False)
         QTest.qWait(60)
 
         QTest.keyClick(self.window, Qt.Key_1, Qt.ControlModifier)
@@ -1104,7 +1180,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(self._item("dock-tab-editor-welcome").property("focusItem").hasActiveFocus())
 
     def test_keyboard_group_picker_moves_focused_tab_to_chosen_group(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         target_group = self.workbench._layouts["editor"]._find_item_group("readme")
         QTest.qWait(60)
 
@@ -1151,7 +1227,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
             "allowed_targets": ["editor"],
         }
         self.assertTrue(self.workbench.addDockItemFromJson("editor", "main", json.dumps(descriptor)))
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         target_group = self.workbench._layouts["editor"]._find_item_group("readme")
         QTest.qWait(70)
         QTest.keyClick(self.window, Qt.Key_1, Qt.ControlModifier)
@@ -1225,7 +1301,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual([row["itemId"] for row in self.workbench.tabRows("editor")], ["readme"])
 
     def test_tab_context_menu_closes_split_group(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
         QTest.qWait(60)
         readme = self._item("dock-tab-editor-readme")
@@ -1244,7 +1320,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(layout.root.id, "main")
 
     def test_group_context_menu_moves_all_tabs_to_another_region(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
         self.workbench.addRegionGroupItem("editor", readme_group.id, "", "Notes")
         self.workbench.selectRegionGroupItem("editor", readme_group.id, "readme")
@@ -1275,7 +1351,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
     def test_group_drag_handle_moves_whole_group_to_another_region(self):
         self.workbench.setPanelAlignment("justify")
         self.workbench.setPanelExtent("height", 260)
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
         self.workbench.addRegionGroupItem("editor", readme_group.id, "", "Notes")
         self.workbench.selectRegionGroupItem("editor", readme_group.id, "readme")
@@ -1296,7 +1372,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_group_drag_outside_window_detaches_and_dock_back_redocks(self):
         self.window.resize(1600, 900)
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         source_group = self.workbench._layouts["editor"]._find_item_group("readme")
         QTest.qWait(60)
         before = self.workbench.serializeLayout()
@@ -1346,7 +1422,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_restored_floating_group_creates_one_native_window_and_docks_back(self):
         floating_workbench = full_workbench()
-        floating_workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        floating_workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         source_group = floating_workbench._layouts["editor"]._find_item_group("readme")
         floating_id = floating_workbench.detachRegionGroup("editor", source_group.id, 100, 120)
         self.assertTrue(floating_id)
@@ -1376,7 +1452,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         ))
 
     def test_escape_cancels_whole_group_drag_without_mutation(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         source_group = self.workbench._layouts["editor"]._find_item_group("readme")
         QTest.qWait(60)
         before = self.workbench.serializeLayout()
@@ -1395,7 +1471,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_group_drag_rejects_undersized_target_atomically(self):
         self.window.resize(1800, 900)
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         source_group = self.workbench._layouts["editor"]._find_item_group("readme")
         descriptor = {
             "id": "wide-group-view",
@@ -1421,7 +1497,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertIn("too small", self._item("dock-feedback-label").property("text"))
 
     def test_group_context_menu_resets_split_group_to_base_location(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
         QTest.qWait(60)
         readme = self._item("dock-tab-editor-readme")
@@ -1442,7 +1518,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(editor.root.active_item, "readme")
 
     def test_group_context_menu_equalizes_sibling_split_sizes(self):
-        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        split_id = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         self.workbench._layouts["editor"].resize_split(split_id, [0.7, 0.3])
         self.workbench._emit_region_changed("editor")
         readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
@@ -1564,7 +1640,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         )
 
     def test_tab_drag_rejects_locked_group_target_with_feedback(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         source_group = self.workbench._layouts["editor"]._find_item_group("readme")
         self.assertTrue(self.workbench.setRegionGroupLocked("editor", "main", True))
         QTest.qWait(60)
@@ -1581,7 +1657,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_group_context_menu_maximizes_and_restores_split_dimensions(self):
         self.window.resize(1800, self.window.height())
-        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        split_id = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         self.workbench._layouts["editor"].resize_split(split_id, [0.7, 0.3])
         self.workbench._emit_region_changed("editor")
         target_group = self.workbench._layouts["editor"]._find_item_group("readme")
@@ -1736,7 +1812,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
                 workbench.setPanelExtent("width", 410)
                 workbench.setPanelExtent("height", 260)
                 workbench.setPanelPosition(position_name)
-                workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+                workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
                 self._open_workbench(workbench)
                 self.window.resize(2200, 1200)
                 QTest.qWait(70)
@@ -1879,7 +1955,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
     def test_editor_splitter_stops_at_item_minimums(self):
         self._close_workbench()
         workbench = full_workbench()
-        workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         self._open_workbench(workbench)
 
         split_handle = next(
@@ -1908,7 +1984,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_layout_recovers_after_temporary_undersized_window(self):
         self.workbench.setRegionVisible("secondary", True)
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         self.workbench.splitRegionGroup("sidebar", "main", "search", "main", "vertical", False)
         QTest.qWait(60)
         before = self.workbench.serializeLayout()
@@ -1952,7 +2028,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def test_centered_editor_layout_constrains_content_without_resizing_docks(self):
         self.window.resize(2600, self.window.height())
-        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        split_id = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         self.workbench._layouts["editor"].resize_split(split_id, [0.65, 0.35])
         self.workbench._emit_region_changed("editor")
         QTest.qWait(70)
@@ -1989,7 +2065,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
     def test_compact_density_uses_host_metrics_without_changing_layout_state(self):
         self.window.resize(2000, self.window.height())
         self.workbench.setRegionVisible("secondary", True)
-        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        split_id = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         QTest.qWait(60)
         before = self.workbench.serializeLayout()
         normal_tab_height = self._item("dock-tab-editor-welcome").height()
@@ -2052,7 +2128,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.workbench.setSidebarPosition("right")
         self.workbench.setPanelPosition("left")
         self.workbench.addRegionGroupItem("secondary", "main", "outline", "Secondary Tab")
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         QTest.qWait(50)
         before = self.workbench.serializeLayout()
         default = full_workbench().serializeLayout()
@@ -2086,8 +2162,8 @@ class QmlDockingInteractionTests(unittest.TestCase):
             item_id for item_id, item in self.workbench._layouts["editor"].items.items()
             if item.title == "Notes"
         )
-        outer_split = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
-        inner_split = self.workbench.splitEditorGroup("main", notes_id, "main", "vertical", False)
+        outer_split = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
+        inner_split = self.workbench.splitRegionGroup("editor", "main", notes_id, "main", "vertical", False)
         QTest.qWait(60)
 
         def find_handle(split_id, orientation):

@@ -26,38 +26,13 @@ Item {
     required property QtObject dragState
     required property var dropTargets
     required property var groupTargets
-    property Item overflowViewport: null
-    property real overflowPosition: 0
     property real maximumTabWidth: region === "editor" ? 220 : 120
     property Item focusItem: tabButton
 
     implicitWidth: Math.min(tabLayout.implicitWidth, maximumTabWidth)
     implicitHeight: tabLayout.implicitHeight
     opacity: dragState.active && dragState.sourceItemId === itemId ? 0.65 : 1
-    function ensureVisibleInOverflowViewport() {
-        if (!selected || !overflowViewport)
-            return
-        if (region === "sidebar") {
-            if (overflowPosition < overflowViewport.contentY)
-                overflowViewport.contentY = overflowPosition
-            else if (overflowPosition + height >
-                     overflowViewport.contentY + overflowViewport.height)
-                overflowViewport.contentY = overflowPosition + height - overflowViewport.height
-        } else {
-            if (overflowPosition < overflowViewport.contentX)
-                overflowViewport.contentX = overflowPosition
-            else if (overflowPosition + width >
-                     overflowViewport.contentX + overflowViewport.width)
-                overflowViewport.contentX = overflowPosition + width - overflowViewport.width
-        }
-    }
-    onSelectedChanged: if (selected)
-        ensureVisibleInOverflowViewport()
-    Component.onCompleted: {
-        dragState.registerTab(root)
-        if (selected)
-            root.ensureVisibleInOverflowViewport()
-    }
+    Component.onCompleted: dragState.registerTab(root)
     Component.onDestruction: dragState.unregisterTab(root)
 
     DragHandler {

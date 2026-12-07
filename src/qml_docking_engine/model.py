@@ -152,9 +152,10 @@ class DockLayout:
         if item_id not in self.items:
             raise LayoutError("unknown dock item id: {}".format(item_id))
         group = self._find_item_group(item_id)
+        removed_index = group.items.index(item_id)
         group.items.remove(item_id)
         if group.active_item == item_id:
-            group.active_item = group.items[min(len(group.items) - 1, 0)] if group.items else None
+            group.active_item = group.items[min(removed_index, len(group.items) - 1)] if group.items else None
         item = self.items.pop(item_id)
         if not group.items and group is not self.root:
             self._prune_empty_group(group.id)
@@ -182,9 +183,10 @@ class DockLayout:
             target_pinned_count = sum(1 for existing in target.items if self.items[existing].pinned)
             requested = self._insertion_index(index, len(target.items))
             position = target_pinned_count if item.pinned else max(target_pinned_count, requested)
+            source_index = source.items.index(item_id)
             source.items.remove(item_id)
             if source.active_item == item_id:
-                source.active_item = source.items[min(len(source.items) - 1, 0)] if source.items else None
+                source.active_item = source.items[min(source_index, len(source.items) - 1)] if source.items else None
             target.items.insert(position, item_id)
             target.active_item = item_id
             if not source.items and source is not self.root:

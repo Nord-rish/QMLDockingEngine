@@ -48,6 +48,22 @@ class DockLayoutTests(unittest.TestCase):
         self.assertEqual(self.layout._find_group("main").items, ["search", "explorer"])
         self.layout.validate()
 
+    def test_removing_active_tab_selects_adjacent_remaining_tab(self):
+        layout = DockLayout()
+        for item_id in ("first", "active", "next"):
+            layout.add_item(DockItem(item_id, item_id), "main")
+        layout.select_item("main", "active")
+        layout.remove_item("active")
+        self.assertEqual(layout._find_group("main").active_item, "next")
+
+        layout = DockLayout()
+        for item_id in ("first", "active", "next", "target"):
+            layout.add_item(DockItem(item_id, item_id), "main")
+        layout.split_group("main", "target", "target-group", "horizontal")
+        layout.select_item("main", "active")
+        layout.move_item("active", "target-group")
+        self.assertEqual(layout._find_group("main").active_item, "next")
+
     def test_dock_item_to_split_moves_across_groups_atomically(self):
         self.layout.split_group("main", "search", "right")
         split_id = self.layout.dock_item_to_split(

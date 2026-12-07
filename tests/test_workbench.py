@@ -8,9 +8,21 @@ from qml_docking_engine.model import DockItem, GroupNode, SplitNode
 from qml_docking_engine.workbench import WorkbenchFeatures, WorkbenchModel
 
 try:
-    from .workbench_test_support import full_workbench
+    from .workbench_test_support import (
+        close_region_item,
+        drop_region_item,
+        full_workbench,
+        move_region_item,
+        select_region_item,
+    )
 except ImportError:
-    from workbench_test_support import full_workbench
+    from workbench_test_support import (
+        close_region_item,
+        drop_region_item,
+        full_workbench,
+        move_region_item,
+        select_region_item,
+    )
 
 
 class WorkbenchModelTests(unittest.TestCase):
@@ -35,7 +47,7 @@ class WorkbenchModelTests(unittest.TestCase):
             disabled.splitRegionGroup("sidebar", "main", "explorer", "main", "horizontal", False),
             "",
         )
-        self.assertFalse(disabled.moveItem("sidebar", "explorer", 1))
+        self.assertFalse(move_region_item(disabled, "sidebar", "explorer", 1))
         self.assertFalse(disabled.dockItemToGroup(
             "editor", "welcome", "panel", "main", "", False, 600, 500
         ))
@@ -116,21 +128,21 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(any(item.supports_split for item in self.workbench._layouts["editor"].items.values()))
 
     def test_selecting_a_tab_updates_active_title_and_selection(self):
-        self.assertTrue(self.workbench.selectItem("editor", "readme"))
+        self.assertTrue(select_region_item(self.workbench, "editor", "readme"))
         self.assertEqual(self.workbench.activeEditorTitle, "Editor Tab 2")
         selected = [tab["itemId"] for tab in self.workbench.tabRows("editor") if tab["selected"]]
         self.assertEqual(selected, ["readme"])
-        self.assertFalse(self.workbench.selectItem("editor", "missing"))
-        self.assertFalse(self.workbench.selectItem("unknown-region", "readme"))
+        self.assertFalse(select_region_item(self.workbench, "editor", "missing"))
+        self.assertFalse(select_region_item(self.workbench, "unknown-region", "readme"))
 
     def test_closing_tabs_removes_them_and_selects_a_remaining_tab(self):
-        self.assertTrue(self.workbench.selectItem("editor", "readme"))
-        self.assertTrue(self.workbench.closeItem("editor", "readme"))
+        self.assertTrue(select_region_item(self.workbench, "editor", "readme"))
+        self.assertTrue(close_region_item(self.workbench, "editor", "readme"))
         self.assertEqual(self.workbench.activeEditorTitle, "Editor Tab 1")
         self.assertEqual([tab["itemId"] for tab in self.workbench.tabRows("editor")], ["welcome"])
         self.assertFalse(self.workbench.tabRows("editor")[0]["closable"])
-        self.assertFalse(self.workbench.closeItem("editor", "welcome"))
-        self.assertFalse(self.workbench.closeItem("editor", "missing"))
+        self.assertFalse(close_region_item(self.workbench, "editor", "welcome"))
+        self.assertFalse(close_region_item(self.workbench, "editor", "missing"))
         self.assertEqual(self.workbench.activeEditorTitle, "Editor Tab 1")
 
     def test_close_others_keeps_target_and_pinned_tabs_in_group(self):
@@ -163,7 +175,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(unpinned.closeRegionGroup("editor", "main", "missing"))
 
     def test_close_group_prunes_empty_split_branch(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
         self.assertTrue(self.workbench.closeRegionGroup("editor", readme_group.id, "readme"))
         layout = self.workbench._layouts["editor"]
@@ -213,7 +225,7 @@ class WorkbenchModelTests(unittest.TestCase):
         sidebar = self.workbench._layouts["sidebar"]
         sidebar.add_item(DockItem("wide-view", "Wide View", min_width=600), "main")
         self.assertEqual(self.workbench.sidebarMinimumWidth, 600)
-        self.assertTrue(self.workbench.selectItem("sidebar", "search"))
+        self.assertTrue(select_region_item(self.workbench, "sidebar", "search"))
 
         self.assertTrue(self.workbench.setItemVisible("sidebar", "wide-view", False))
         self.assertEqual(self.workbench.sidebarMinimumWidth, 180)
@@ -234,7 +246,7 @@ class WorkbenchModelTests(unittest.TestCase):
         )
         self.assertEqual(restored._layouts["sidebar"]._find_group("main").items, sidebar._find_group("main").items)
         self.assertEqual(restored.sidebarMinimumWidth, 180)
-        self.assertTrue(restored.selectItem("sidebar", "search"))
+        self.assertTrue(select_region_item(restored, "sidebar", "search"))
         self.assertEqual(restored.activeSidebarTitle, "Sidebar Tab 2")
         self.assertNotIn(
             "search", {row["itemId"] for row in json.loads(restored.hiddenViewsJson)}
@@ -261,7 +273,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertIn("host-view", restored._layouts["editor"].items)
 
     def test_tab_drop_can_insert_at_a_target_group_index_across_groups_and_regions(self):
-        split_id = self.workbench.splitEditorGroup(
+        split_id = self.workbench.splitRegionGroup("editor",
             "main", "readme", "main", "horizontal", False
         )
         self.assertNotEqual(split_id, "")
@@ -331,7 +343,7 @@ class WorkbenchModelTests(unittest.TestCase):
             self.assertEqual(restored._layouts["editor"]._find_item_group(item_id).items, [item_id])
 
     def test_locked_group_rejects_incoming_docks_and_persists_lock_state(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         layout = self.workbench._layouts["editor"]
         locked_group = layout._find_item_group("readme")
         self.assertTrue(self.workbench.setRegionGroupLocked("editor", locked_group.id, True))
@@ -410,7 +422,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(protected.detachRegionGroup("editor", "main", 50, 60), "")
         self.assertEqual(protected.serializeLayout(), protected_before)
 
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
         self.assertTrue(self.workbench.addRegionGroupItem("editor", readme_group.id, "", "Notes"))
         notes_id = next(
@@ -453,7 +465,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertIsInstance(restored._layouts["editor"].root, SplitNode)
 
     def test_workbench_schema_eleven_migrates_groups_as_unlocked(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         target_group = self.workbench._layouts["editor"]._find_item_group("readme")
         self.assertTrue(self.workbench.setRegionGroupLocked("editor", target_group.id, True))
         legacy = json.loads(self.workbench.serializeLayout())
@@ -526,7 +538,7 @@ class WorkbenchModelTests(unittest.TestCase):
         before = self.workbench.serializeLayout()
         self.assertFalse(self.workbench.moveItemToRegion("sidebar", "custom-search", "panel"))
         self.assertEqual(self.workbench.serializeLayout(), before)
-        self.assertTrue(self.workbench.closeItem("sidebar", "custom-search"))
+        self.assertTrue(close_region_item(self.workbench, "sidebar", "custom-search"))
         self.assertIn("custom-search", self.workbench._layouts["sidebar"].items)
         self.assertIn(
             "custom-search", {row["itemId"] for row in json.loads(self.workbench.hiddenViewsJson)}
@@ -544,10 +556,10 @@ class WorkbenchModelTests(unittest.TestCase):
         )
         fixed_row = next(row for row in self.workbench.tabRows("sidebar") if row["itemId"] == "fixed-view")
         self.assertFalse(fixed_row["closable"])
-        self.assertFalse(self.workbench.closeItem("sidebar", "fixed-view"))
+        self.assertFalse(close_region_item(self.workbench, "sidebar", "fixed-view"))
 
     def test_reordering_tabs_updates_model_order_and_active_tab(self):
-        self.assertTrue(self.workbench.moveItem("sidebar", "source-control", 0))
+        self.assertTrue(move_region_item(self.workbench, "sidebar", "source-control", 0))
         self.assertEqual(
             [tab["itemId"] for tab in self.workbench.tabRows("sidebar")],
             ["source-control", "explorer", "search"],
@@ -555,19 +567,19 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 3")
 
         before = [tab["itemId"] for tab in self.workbench.tabRows("sidebar")]
-        self.assertFalse(self.workbench.moveItem("sidebar", "search", 3))
-        self.assertFalse(self.workbench.moveItem("unknown-region", "search", 0))
+        self.assertFalse(move_region_item(self.workbench, "sidebar", "search", 3))
+        self.assertFalse(move_region_item(self.workbench, "unknown-region", "search", 0))
         self.assertEqual([tab["itemId"] for tab in self.workbench.tabRows("sidebar")], before)
 
     def test_drop_reorders_before_or_after_target_and_keeps_dragged_tab_active(self):
-        self.assertTrue(self.workbench.dropItem("sidebar", "explorer", "source-control", False))
+        self.assertTrue(drop_region_item(self.workbench, "sidebar", "explorer", "source-control", False))
         self.assertEqual(
             [tab["itemId"] for tab in self.workbench.tabRows("sidebar")],
             ["search", "explorer", "source-control"],
         )
         self.assertEqual(self.workbench.activeSidebarTitle, "Sidebar Tab 1")
 
-        self.assertTrue(self.workbench.dropItem("sidebar", "search", "source-control", True))
+        self.assertTrue(drop_region_item(self.workbench, "sidebar", "search", "source-control", True))
         self.assertEqual(
             [tab["itemId"] for tab in self.workbench.tabRows("sidebar")],
             ["explorer", "source-control", "search"],
@@ -576,9 +588,9 @@ class WorkbenchModelTests(unittest.TestCase):
 
     def test_drop_rejects_unknown_items_and_regions_without_mutation(self):
         before = [tab["itemId"] for tab in self.workbench.tabRows("editor")]
-        self.assertFalse(self.workbench.dropItem("editor", "missing", "welcome", False))
-        self.assertFalse(self.workbench.dropItem("editor", "welcome", "missing", True))
-        self.assertFalse(self.workbench.dropItem("unknown-region", "welcome", "readme", False))
+        self.assertFalse(drop_region_item(self.workbench, "editor", "missing", "welcome", False))
+        self.assertFalse(drop_region_item(self.workbench, "editor", "welcome", "missing", True))
+        self.assertFalse(drop_region_item(self.workbench, "unknown-region", "welcome", "readme", False))
         self.assertEqual([tab["itemId"] for tab in self.workbench.tabRows("editor")], before)
 
     def test_external_drop_forwards_payload_without_interpreting_it(self):
@@ -619,7 +631,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(restored.tabRows("panel"), self.workbench.tabRows("panel"))
 
     def test_editor_edge_split_builds_tree_and_group_moves_collapse_it(self):
-        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "vertical", True)
+        split_id = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "vertical", True)
         layout = self.workbench._layouts["editor"]
         self.assertIsInstance(layout.root, SplitNode)
         self.assertEqual(layout.root.id, split_id)
@@ -629,14 +641,14 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(layout.root.children[0].items, ["readme"])
         self.assertEqual(layout.root.children[1].items, ["welcome"])
 
-        self.assertTrue(self.workbench.moveEditorItemToGroup(new_group_id, "readme", "main"))
+        self.assertTrue(self.workbench.moveRegionItemToGroup("editor", new_group_id, "readme", "main"))
         self.assertIsInstance(layout.root, GroupNode)
         self.assertEqual(layout.root.items, ["welcome", "readme"])
         self.assertEqual(self.workbench.tabRows("editor")[-1]["itemId"], "readme")
 
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         replacement_group_id = layout.root.children[1].id
-        self.assertTrue(self.workbench.moveEditorItemToGroup("main", "welcome", replacement_group_id))
+        self.assertTrue(self.workbench.moveRegionItemToGroup("editor", "main", "welcome", replacement_group_id))
         self.assertIsInstance(layout.root, GroupNode)
         self.assertEqual(layout.root.id, replacement_group_id)
         self.assertEqual(self.workbench._group_ids["editor"], replacement_group_id)
@@ -693,7 +705,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertNotIn("search", self.workbench._layouts["sidebar"].items)
 
     def test_reset_group_location_merges_into_base_and_preserves_nested_splits(self):
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         self.assertTrue(
             self.workbench.dockItemToGroup("sidebar", "search", "editor", "main", "", False)
         )
@@ -712,7 +724,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertTrue(self.workbench.resetRegionGroupLocation("editor", "main"))
 
     def test_equalize_region_group_resets_its_parent_split(self):
-        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        split_id = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         self.workbench._layouts["editor"].resize_split(split_id, [0.7, 0.3])
         readme_group = self.workbench._layouts["editor"]._find_item_group("readme")
         self.assertTrue(self.workbench.equalizeRegionGroup("editor", readme_group.id))
@@ -721,7 +733,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(full_workbench().equalizeRegionGroup("editor", "main"))
 
     def test_maximize_editor_group_is_transient_and_preserves_split_dimensions(self):
-        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        split_id = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         self.workbench._layouts["editor"].resize_split(split_id, [0.7, 0.3])
         target_group = self.workbench._layouts["editor"]._find_item_group("readme")
         before = self.workbench.serializeLayout()
@@ -820,7 +832,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(restored._layouts["panel"].to_dict(), panel.to_dict())
 
     def test_edge_drop_from_view_region_can_create_editor_group(self):
-        self.assertTrue(self.workbench.dockItemToEditorGroup("sidebar", "search", "main", "horizontal", False))
+        self.assertTrue(self.workbench.dockItemToGroup("sidebar", "search", "editor", "main", "horizontal", False))
         editor = self.workbench._layouts["editor"]
         self.assertIsInstance(editor.root, SplitNode)
         self.assertEqual(editor.root.orientation, "horizontal")
@@ -828,7 +840,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(editor.root.children[1].items, ["search"])
         self.assertNotIn("search", self.workbench._layouts["sidebar"].items)
         split_id = editor.root.id
-        self.workbench.setEditorSplitSizes(split_id, "[0.35, 0.65]")
+        self.workbench.setRegionSplitSizes("editor", split_id, "[0.35, 0.65]")
         self.assertAlmostEqual(editor.root.sizes[0], 0.35)
 
         state = self.workbench.serializeLayout()
@@ -841,15 +853,15 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(tree["minimumWidth"], 320)
         self.assertEqual(tree["minimumHeight"], 258)
 
-        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        split_id = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         tree = json.loads(self.workbench.editorTreeJson)
         self.assertEqual(tree["minimumWidth"], 600)
         self.assertEqual(tree["minimumHeight"], 258)
         before = list(self.workbench._layouts["editor"]._find_split(split_id).sizes)
 
-        self.workbench.setEditorSplitSizes(split_id, '{"sizes":[0.1,0.9],"extent":800}')
+        self.workbench.setRegionSplitSizes("editor", split_id, '{"sizes":[0.1,0.9],"extent":800}')
         self.assertEqual(self.workbench._layouts["editor"]._find_split(split_id).sizes, before)
-        self.workbench.setEditorSplitSizes(split_id, '{"sizes":[0.4,0.6],"extent":800}')
+        self.workbench.setRegionSplitSizes("editor", split_id, '{"sizes":[0.4,0.6],"extent":800}')
         self.assertAlmostEqual(self.workbench._layouts["editor"]._find_split(split_id).sizes[0], 0.4)
 
     def test_sidebar_and_panel_drop_minimums_are_checked_before_mutation(self):
@@ -875,11 +887,11 @@ class WorkbenchModelTests(unittest.TestCase):
     def test_editor_edge_drop_checks_combined_minimum_extent(self):
         before = self.workbench.serializeLayout()
         self.assertFalse(
-            self.workbench.dockItemToEditorGroup("sidebar", "search", "main", "horizontal", False, 499, 500)
+            self.workbench.dockItemToGroup("sidebar", "search", "editor", "main", "horizontal", False, 499, 500)
         )
         self.assertEqual(self.workbench.serializeLayout(), before)
         self.assertTrue(
-            self.workbench.dockItemToEditorGroup("sidebar", "search", "main", "horizontal", False, 500, 500)
+            self.workbench.dockItemToGroup("sidebar", "search", "editor", "main", "horizontal", False, 500, 500)
         )
 
     def test_can_dock_item_to_group_reports_minimum_aware_edge_targets(self):
@@ -1170,7 +1182,7 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertFalse(restored.panelMaximized)
 
     def test_centered_editor_layout_is_transient_and_preserves_saved_dimensions(self):
-        split_id = self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+        split_id = self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         self.workbench._layouts["editor"].resize_split(split_id, [0.65, 0.35])
         saved = self.workbench.serializeLayout()
         sizes = list(self.workbench._layouts["editor"]._find_split(split_id).sizes)
@@ -1247,9 +1259,9 @@ class WorkbenchModelTests(unittest.TestCase):
         self.assertEqual(json.loads(restored.serializeLayout())["version"], 15)
 
     def test_workbench_layout_round_trip_preserves_tabs_visibility_and_sizes(self):
-        self.workbench.moveItem("sidebar", "source-control", 0)
-        self.workbench.selectItem("editor", "readme")
-        self.workbench.closeItem("panel", "output")
+        move_region_item(self.workbench, "sidebar", "source-control", 0)
+        select_region_item(self.workbench, "editor", "readme")
+        close_region_item(self.workbench, "panel", "output")
         self.workbench.setRegionVisible("sidebar", False)
         self.workbench.setRegionVisible("panel", False)
         self.workbench.setRegionSize("sidebar", 320)

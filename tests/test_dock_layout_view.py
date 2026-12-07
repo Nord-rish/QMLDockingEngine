@@ -11,12 +11,13 @@ from PySide6.QtCore import (
     QCoreApplication,
     QEvent,
     QObject,
+    QPoint,
     QPointF,
     Qt,
     QUrl,
     qInstallMessageHandler,
 )
-from PySide6.QtGui import QGuiApplication, QMouseEvent
+from PySide6.QtGui import QGuiApplication, QMouseEvent, QWheelEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -80,6 +81,9 @@ class DockLayoutViewTests(unittest.TestCase):
         main_tab_viewport = find_visual_item(view, "dock-tab-viewport-main")
         main_overflow_button = find_visual_item(view, "dock-tab-overflow-main")
         main_scrollbar = find_visual_item(view, "dock-tab-scrollbar-main")
+        self.assertIsNotNone(
+            main_tab_viewport.findChild(QObject, "dock-tab-touch-scroll-handler")
+        )
         self.assertFalse(main_overflow_button.isVisible())
         self.assertEqual(main_scrollbar.opacity(), 0)
         self.assertLessEqual(
@@ -205,6 +209,8 @@ class DockLayoutViewTests(unittest.TestCase):
             view, "dock-tab-insertion-indicator-details-group"
         )
         self.assertTrue(preview.isVisible())
+        self.assertGreaterEqual(preview.width(), 128)
+        self.assertLess(preview.width(), 180)
         self.assertIn("Files", preview_label.property("text"))
         self.assertFalse(target_preview.isVisible(), "tabbar must not show docking zones")
         self.assertTrue(target_insertion_line.isVisible())
@@ -317,6 +323,28 @@ class DockLayoutViewTests(unittest.TestCase):
         self.assertAlmostEqual(overflow_button.height(), dock_tab_strip.height())
         self.assertLess(scrollbar.property("size"), 1)
         self.assertGreater(viewport.property("contentWidth"), viewport.width())
+
+        start_scroll = viewport.property("contentX")
+        wheel_position = viewport.mapToScene(
+            QPointF(viewport.width() / 2, viewport.height() / 2)
+        )
+        QCoreApplication.sendEvent(
+            window,
+            QWheelEvent(
+                wheel_position,
+                wheel_position,
+                QPoint(0, 0),
+                QPoint(0, -120),
+                Qt.NoButton,
+                Qt.NoModifier,
+                Qt.ScrollPhase.ScrollUpdate,
+                False,
+            ),
+        )
+        QTest.qWait(140)
+        wheel_distance = abs(viewport.property("contentX") - start_scroll)
+        self.assertGreater(wheel_distance, 0)
+        self.assertLess(wheel_distance, 220, "one wheel notch must scroll less than a tab")
 
         position = overflow_button.mapToScene(
             QPointF(overflow_button.width() / 2, overflow_button.height() / 2)

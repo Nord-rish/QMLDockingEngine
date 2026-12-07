@@ -38,7 +38,7 @@ def main():
     app = QGuiApplication(sys.argv[:1])
     workbench = full_workbench()
     presentation = DockingPresentation()
-    split_id = workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
+    split_id = workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
     main_qml = Path(__file__).resolve().parents[1] / "src" / "qml_docking_engine" / "Main.qml"
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(main_qml.parent.parent))

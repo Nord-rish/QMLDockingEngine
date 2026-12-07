@@ -50,7 +50,7 @@ Cleanup point 7 is complete: external URI-list drops are forwarded unchanged
 with their destination region/group through `externalDropReceived`; the host
 owns payload interpretation.
 
-Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` passes 164 tests. The same virtual environment's `python -m compileall -q src tests benchmarks` also passes. The QML tests use the offscreen Qt platform and may print harmless `propagateSizeHints` notices.
+Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` passes 186 tests. The same virtual environment's `python -m compileall -q src tests benchmarks` also passes. The QML tests use the offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 
 ## Docking coverage
 
@@ -66,6 +66,7 @@ Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.e
 - Host-owned storage of portable snapshots, schema migrations, and atomic
   rejection of corrupt state.
 - Automated accessibility-interface, keyboard-focus, and scaling checks.
+- Horizontal and vertical tab overflow scrolling, selection menus, and active-tab reveal.
 
 ## Remaining work
 

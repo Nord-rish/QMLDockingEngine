@@ -672,49 +672,6 @@ class WorkbenchModel(QObject):
     def activePanelTitle(self) -> str:
         return self._active_title("panel")
 
-    @Slot(str, str, result=bool)
-    def selectItem(self, region: str, item_id: str) -> bool:
-        """Select a tab in one of the three initial workbench regions."""
-        if region not in self._layouts or not self._region_enabled(region):
-            return False
-        if item_id in self._hidden_items:
-            self.setItemVisible(region, item_id, True)
-        layout = self._layouts[region]
-        try:
-            group = layout._find_item_group(item_id)
-            if group.active_item == item_id:
-                return True
-            layout.select_item(group.id, item_id)
-        except ValueError:
-            return False
-        self._emit_region_changed(region)
-        return True
-
-    @Slot(str, str, result=bool)
-    def closeItem(self, region: str, item_id: str) -> bool:
-        """Close a tab, keeping one tab in each initial workbench region."""
-        if region not in self._layouts or not self._region_enabled(region):
-            return False
-        layout = self._layouts[region]
-        try:
-            group = layout._find_item_group(item_id)
-        except ValueError:
-            return False
-        item = layout.items[item_id]
-        if item.close_behavior == "none":
-            return False
-        if item_id not in self._hidden_items and self._visible_item_count(layout) <= 1:
-            return False
-        if item.close_behavior == "hide":
-            return self.setItemVisible(region, item_id, False)
-        self._remove_region_item(layout, item_id)
-        self._emit_region_changed(region)
-        return True
-
-    @Slot(str, str, result=bool)
-    def selectGroupItem(self, group_id: str, item_id: str) -> bool:
-        return self.selectRegionGroupItem("editor", group_id, item_id)
-
     @Slot(str, str, str, result=bool)
     def selectRegionGroupItem(self, region: str, group_id: str, item_id: str) -> bool:
         if region not in self._layouts or not self._region_enabled(region):
@@ -980,10 +937,6 @@ class WorkbenchModel(QObject):
         self._emit_region_changed(region)
         return True
 
-    @Slot(str, str, result=bool)
-    def closeGroupItem(self, group_id: str, item_id: str) -> bool:
-        return self.closeRegionGroupItem("editor", group_id, item_id)
-
     @Slot(str, str, str, result=bool)
     def closeRegionGroupItem(self, region: str, group_id: str, item_id: str) -> bool:
         if region not in self._layouts or not self._region_enabled(region):
@@ -1158,10 +1111,6 @@ class WorkbenchModel(QObject):
         self._emit_region_changed(region)
         return True
 
-    @Slot(str, str, int, result=bool)
-    def moveGroupItem(self, group_id: str, item_id: str, index: int) -> bool:
-        return self.moveRegionGroupItem("editor", group_id, item_id, index)
-
     @Slot(str, str, str, int, result=bool)
     def moveRegionGroupItem(self, region: str, group_id: str, item_id: str, index: int) -> bool:
         if region not in self._layouts or not self._region_enabled(region):
@@ -1176,27 +1125,6 @@ class WorkbenchModel(QObject):
         if group.items.index(item_id) == index:
             return True
         layout.move_item(item_id, group_id, index)
-        self._emit_region_changed(region)
-        return True
-
-    @Slot(str, str, str, result=bool)
-    def moveRegionGroupItemToEnd(self, region: str, group_id: str, item_id: str) -> bool:
-        """Append a tab in its existing group, respecting the pinned prefix."""
-        if region not in self._layouts or not self._region_enabled(region):
-            return False
-        layout = self._layouts[region]
-        try:
-            group = layout._find_group(group_id)
-        except ValueError:
-            return False
-        if item_id not in group.items:
-            return False
-        if group.items[-1] == item_id:
-            return True
-        try:
-            layout.move_item(item_id, group_id)
-        except ValueError:
-            return False
         self._emit_region_changed(region)
         return True
 
@@ -1220,10 +1148,6 @@ class WorkbenchModel(QObject):
             return False
         self._emit_region_changed(region)
         return True
-
-    @Slot(str, str, str, result=bool)
-    def moveEditorItemToGroup(self, source_group_id: str, item_id: str, target_group_id: str) -> bool:
-        return self.moveRegionItemToGroup("editor", source_group_id, item_id, target_group_id)
 
     @Slot(str, str, str, str, result=bool)
     @Slot(str, str, str, str, int, result=bool)
@@ -1538,18 +1462,6 @@ class WorkbenchModel(QObject):
             return
         data.update(x=float(x), y=float(y), width=float(width), height=float(height))
 
-    @Slot(str, str, str, str, bool, result=str)
-    def splitEditorGroup(
-        self,
-        source_group_id: str,
-        item_id: str,
-        target_group_id: str,
-        orientation: str,
-        before: bool,
-    ) -> str:
-        """Split an editor group at an edge, placing the dragged tab in the new group."""
-        return self.splitRegionGroup("editor", source_group_id, item_id, target_group_id, orientation, before)
-
     @Slot(str, str, str, str, str, bool, result=str)
     def splitRegionGroup(
         self,
@@ -1583,10 +1495,6 @@ class WorkbenchModel(QObject):
             return ""
         self._emit_region_changed(region)
         return split_id
-
-    @Slot(str, str)
-    def setEditorSplitSizes(self, split_id: str, serialized_sizes: str) -> None:
-        self.setRegionSplitSizes("editor", split_id, serialized_sizes)
 
     @Slot(str, str, str)
     def setRegionSplitSizes(self, region: str, split_id: str, serialized_sizes: str) -> None:
@@ -1644,29 +1552,6 @@ class WorkbenchModel(QObject):
             source_group,
             item,
             orientation,
-            target_width,
-            target_height,
-        )
-
-    @Slot(str, str, str, str, bool, result=bool)
-    @Slot(str, str, str, str, bool, float, float, result=bool)
-    def dockItemToEditorGroup(
-        self,
-        source_region: str,
-        item_id: str,
-        target_group_id: str,
-        orientation: str,
-        before: bool,
-        target_width: float = 0,
-        target_height: float = 0,
-    ) -> bool:
-        return self.dockItemToGroup(
-            source_region,
-            item_id,
-            "editor",
-            target_group_id,
-            orientation,
-            before,
             target_width,
             target_height,
         )
@@ -1823,46 +1708,6 @@ class WorkbenchModel(QObject):
         self._emit_region_changed(source_region)
         self._emit_region_changed(target_region)
         return True
-
-    @Slot(str, str, int, result=bool)
-    def moveItem(self, region: str, item_id: str, index: int) -> bool:
-        """Reorder a tab within its workbench region."""
-        if region not in self._layouts or not self._region_enabled(region):
-            return False
-        layout = self._layouts[region]
-        group_id = self._group_ids[region]
-        group = layout._find_group(group_id)
-        if item_id not in group.items or isinstance(index, bool) or index < 0 or index >= len(group.items):
-            return False
-        if group.items.index(item_id) == index:
-            return True
-        try:
-            layout.move_item(item_id, group_id, index)
-        except ValueError:
-            return False
-        self._emit_region_changed(region)
-        return True
-
-    @Slot(str, str, str, bool, result=bool)
-    def dropItem(self, region: str, item_id: str, target_id: str, after: bool) -> bool:
-        """Place a dragged tab before or after another tab in the same region."""
-        if region not in self._layouts or not self._region_enabled(region):
-            return False
-        layout = self._layouts[region]
-        group = layout._find_group(self._group_ids[region])
-        if item_id not in group.items or target_id not in group.items:
-            return False
-        source_index = group.items.index(item_id)
-        target_index = group.items.index(target_id)
-        insertion_index = target_index + (1 if after else 0)
-        if source_index < insertion_index:
-            insertion_index -= 1
-        insertion_index = max(0, min(insertion_index, len(group.items) - 1))
-        return self.moveItem(region, item_id, insertion_index)
-
-    @Slot(str, str, str, bool, result=bool)
-    def dropGroupItem(self, group_id: str, item_id: str, target_id: str, after: bool) -> bool:
-        return self.dropRegionGroupItem("editor", group_id, item_id, target_id, after)
 
     @Slot(str, str, str, str, bool, result=bool)
     def dropRegionGroupItem(self, region: str, group_id: str, item_id: str, target_id: str, after: bool) -> bool:

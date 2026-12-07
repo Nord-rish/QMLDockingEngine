@@ -51,6 +51,15 @@ consumes the `WorkbenchModel` tree/data format. It is separate from
 `DockLayoutView.qml`; the two surfaces consume different model adapters and
 tree formats. `Main.qml` remains a compatibility window wrapper, while
 `DemoWindow.qml` is the standalone demo host with its own title bar and setup.
+Hosts can style the workbench surface through its color properties, including
+`editorBackgroundColor`, `panelBackgroundColor`, `splitterColor`,
+`splitterHoverColor`, `focusAccentColor`, `accentColor`, `headingTextColor`,
+`tabIconTextColor`, `contentTitleColor`, `contentTextColor`, feedback/drag
+preview colors, `dropPreviewColor`, `groupDragHandleColor`, and
+`scrollbarThumbColor`.
+Both `DockLayoutView` and `DockingSurface` also expose
+`minimumDragPreviewWidth` and `maximumDragPreviewWidth` (defaults 128 and 360);
+the dragged-tab preview sizes to the measured label within those bounds.
 
 The workbench `contentDelegate` receives `dockItem`, `dockItemId`,
 `dockRegion`, `dockGroupId`, and `dockPaneIndex`. `dockItem` includes JSON-safe
