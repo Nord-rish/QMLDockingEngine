@@ -23,8 +23,12 @@ Cleanup point 1 is complete: the Activity Bar and fixed view catalog/order UI
 are removed, default dock-item labels are generic, and schema 14 discards the
 legacy shell fields while normalizing the former default placeholders.
 
+Cleanup point 2 is complete: Preview Tabs are removed; Centered Editor remains
+off by default and Split Within is limited to host items that opt into
+`supports_split`. Core/workbench persistence schemas are now 7/15.
+
 Latest verification on Windows: `python -m unittest discover -s tests -q` passes
-159 tests. `python -m compileall -q src tests` also passes. The QML tests use the
+161 tests. `python -m compileall -q src tests` also passes. The QML tests use the
 offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 
 ## Docking coverage

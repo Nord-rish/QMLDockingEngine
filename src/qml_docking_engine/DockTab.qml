@@ -16,7 +16,6 @@ Item {
     required property bool selected
     required property bool closable
     property bool pinned: false
-    property bool preview: false
     property bool groupLocked: false
     property bool supportsSplit: false
     property string splitMode: "none"
@@ -341,12 +340,11 @@ Item {
             font.pixelSize: root.compactMode ? 12 : 14
             checkable: true
             checked: root.selected
-            font.italic: root.preview
             Accessible.role: Accessible.PageTab
             Accessible.checkable: true
             Accessible.checked: root.selected
             Accessible.name: root.title
-            Accessible.description: root.region + (root.preview ? " preview tab" : " tab") +
+            Accessible.description: root.region + " tab" +
                                     (root.groupLocked ? ", locked group" : "") +
                                     (root.selected ? ", selected" : ", not selected")
             Keys.onPressed: function(event) {
@@ -436,18 +434,6 @@ Item {
             ToolTip.visible: hovered
             ToolTip.text: Accessible.name
             onClicked: workbench.setItemPinned(root.region, root.groupId, root.itemId, !root.pinned)
-        }
-
-        ToolButton {
-            objectName: "promote-tab-" + root.region + "-" + root.itemId
-            visible: root.region === "editor" && root.preview
-            Layout.preferredWidth: root.compactMode ? 26 : -1
-            Layout.preferredHeight: root.compactMode ? 26 : -1
-            text: "P"
-            Accessible.name: "Promote preview " + root.title
-            ToolTip.visible: hovered
-            ToolTip.text: "Keep preview tab"
-            onClicked: workbench.promotePreview(root.region, root.groupId, root.itemId)
         }
 
         ToolButton {

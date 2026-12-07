@@ -13,7 +13,7 @@ from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, QObject,
 from .model import DOCK_TARGETS, DockItem, DockLayout, GroupNode, SplitNode, WorkbenchLayout
 
 
-WORKBENCH_SCHEMA_VERSION = 14
+WORKBENCH_SCHEMA_VERSION = 15
 TAB_STRIP_HEIGHT = 38.0
 
 
@@ -46,8 +46,7 @@ class DockTabListModel(QAbstractListModel):
     SELECTED_ROLE = TITLE_ROLE + 1
     CLOSABLE_ROLE = SELECTED_ROLE + 1
     PINNED_ROLE = CLOSABLE_ROLE + 1
-    PREVIEW_ROLE = PINNED_ROLE + 1
-    ICON_ROLE = PREVIEW_ROLE + 1
+    ICON_ROLE = PINNED_ROLE + 1
     CONTENT_ROLE = ICON_ROLE + 1
     CLOSE_BEHAVIOR_ROLE = CONTENT_ROLE + 1
     ALLOWED_TARGETS_ROLE = CLOSE_BEHAVIOR_ROLE + 1
@@ -90,7 +89,6 @@ class DockTabListModel(QAbstractListModel):
             self.SELECTED_ROLE: item_id == group.active_item,
             self.CLOSABLE_ROLE: visible_count > 1 and item.close_behavior != "none",
             self.PINNED_ROLE: item.pinned,
-            self.PREVIEW_ROLE: item.preview,
             self.ICON_ROLE: item.icon,
             self.CONTENT_ROLE: item.content,
             self.CLOSE_BEHAVIOR_ROLE: item.close_behavior,
@@ -108,7 +106,6 @@ class DockTabListModel(QAbstractListModel):
             self.SELECTED_ROLE: QByteArray(b"selected"),
             self.CLOSABLE_ROLE: QByteArray(b"closable"),
             self.PINNED_ROLE: QByteArray(b"pinned"),
-            self.PREVIEW_ROLE: QByteArray(b"preview"),
             self.ICON_ROLE: QByteArray(b"icon"),
             self.CONTENT_ROLE: QByteArray(b"content"),
             self.CLOSE_BEHAVIOR_ROLE: QByteArray(b"closeBehavior"),
@@ -125,7 +122,6 @@ class DockTabListModel(QAbstractListModel):
                 "selected": self.data(self.index(row, 0), self.SELECTED_ROLE),
                 "closable": self.data(self.index(row, 0), self.CLOSABLE_ROLE),
                 "pinned": self.data(self.index(row, 0), self.PINNED_ROLE),
-                "preview": self.data(self.index(row, 0), self.PREVIEW_ROLE),
                 "icon": self.data(self.index(row, 0), self.ICON_ROLE),
                 "content": self.data(self.index(row, 0), self.CONTENT_ROLE),
                 "closeBehavior": self.data(self.index(row, 0), self.CLOSE_BEHAVIOR_ROLE),
@@ -225,7 +221,6 @@ class WorkbenchModel(QObject):
             ),
             DockItem(
                 "readme", "Editor Tab 2", min_width=280, min_height=180,
-                supports_split=True,
             ),
         ])
         self._add_items("panel", [
@@ -372,7 +367,6 @@ class WorkbenchModel(QObject):
                             and (len(visible_items) > 1 or visible_region_count > 1)
                         ),
                         "pinned": layout.items[item_id].pinned,
-                        "preview": layout.items[item_id].preview,
                     },
                     sort_keys=True,
                 )
@@ -719,6 +713,8 @@ class WorkbenchModel(QObject):
             data = json.loads(serialized_item, parse_constant=_reject_json_constant)
             if not isinstance(data, dict):
                 return False
+            if "preview" in data:
+                return False
             item = DockItem(
                 id=data["id"],
                 title=data["title"],
@@ -726,7 +722,6 @@ class WorkbenchModel(QObject):
                 min_height=data.get("min_height", 0),
                 metadata=data.get("metadata", {}),
                 pinned=data.get("pinned", False),
-                preview=data.get("preview", False),
                 icon=data.get("icon", ""),
                 content=data.get("content", ""),
                 close_behavior=data.get("close_behavior", "close"),
@@ -1169,41 +1164,6 @@ class WorkbenchModel(QObject):
         self._emit_region_changed(region)
         return True
 
-    @Slot(str, str, str, result=bool)
-    def promotePreview(self, region: str, group_id: str, item_id: str) -> bool:
-        if region != "editor":
-            return False
-        try:
-            group = self._layouts[region]._find_group(group_id)
-            if item_id not in group.items:
-                return False
-            self._layouts[region].promote_preview(item_id)
-        except ValueError:
-            return False
-        self._emit_region_changed(region)
-        return True
-
-    @Slot(str, str, str, result=bool)
-    def openPreview(self, group_id: str, item_id: str, title: str) -> bool:
-        layout = self._layouts["editor"]
-        if not item_id:
-            item_id = "preview-{}".format(uuid.uuid4())
-        if any(item_id in region_layout.items for region_layout in self._layouts.values()):
-            try:
-                group = layout._find_item_group(item_id)
-            except ValueError:
-                return False
-            return self.selectGroupItem(group.id, item_id)
-        try:
-            layout.replace_preview(
-                group_id,
-                DockItem(item_id, title, min_width=280, min_height=180, preview=True),
-            )
-        except ValueError:
-            return False
-        self._emit_region_changed("editor")
-        return True
-
     @Slot(str, str, int, result=bool)
     def moveGroupItem(self, group_id: str, item_id: str, index: int) -> bool:
         return self.moveRegionGroupItem("editor", group_id, item_id, index)
@@ -1295,10 +1255,6 @@ class WorkbenchModel(QObject):
             return False
         source_items = list(source_group.items)
         if any(item_id in target_layout.items for item_id in source_items):
-            return False
-        if any(source_layout.items[item_id].preview for item_id in source_items) and any(
-            item.preview for item in target_layout.items.values()
-        ):
             return False
 
         target_is_empty = isinstance(target_layout.root, GroupNode) and not target_layout.root.items
@@ -1632,11 +1588,6 @@ class WorkbenchModel(QObject):
                 return False
         item = source_layout.items[item_id]
         if target_region not in item.allowed_targets:
-            return False
-        if item.preview and any(
-            target_layout.items[existing].preview for existing in target_group.items
-            if existing != item_id
-        ):
             return False
         return self._region_group_drop_fits(
             target_layout,
@@ -2212,6 +2163,8 @@ class WorkbenchModel(QObject):
                 # Drop the obsolete fixed view catalog and Activity Bar preferences.
                 data.pop("catalog_order", None)
                 data.pop("activity_bar", None)
+                version = 14
+            if version == 14:
                 version = WORKBENCH_SCHEMA_VERSION
             if version != WORKBENCH_SCHEMA_VERSION:
                 return False

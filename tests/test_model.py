@@ -119,16 +119,12 @@ class DockLayoutTests(unittest.TestCase):
             self.layout.add_item(DockItem("invalid-size", "Invalid", min_width=-1), "main")
         self.assertEqual(self.layout.to_json(), before)
 
-    def test_selection_pin_and_preview_failures_are_non_mutating(self):
+    def test_selection_and_pin_failures_are_non_mutating(self):
         before = self.layout.to_json()
         with self.assertRaises(LayoutError):
             self.layout.select_item("main", "missing")
         with self.assertRaises(LayoutError):
             self.layout.set_pinned("explorer", "yes")
-        with self.assertRaises(LayoutError):
-            self.layout.promote_preview("missing")
-        with self.assertRaises(LayoutError):
-            self.layout.replace_preview("main", DockItem("explorer", "Duplicate"))
         self.assertEqual(self.layout.to_json(), before)
 
     def test_validation_rejects_duplicate_tree_nodes_and_bad_splits(self):
@@ -177,41 +173,36 @@ class DockLayoutTests(unittest.TestCase):
         with self.assertRaises(LayoutError):
             self.layout.to_json()
 
-    def test_pinned_prefix_preview_replacement_promotion_and_serialization(self):
+    def test_pinned_prefix_and_serialization(self):
         self.layout.set_pinned("search")
         self.assertEqual(self.layout._find_group("main").items, ["search", "explorer"])
-
-        self.layout.replace_preview("main", DockItem("preview-a", "Preview A"))
-        self.assertEqual(self.layout._find_group("main").items, ["search", "preview-a", "explorer"])
-        with self.assertRaises(LayoutError):
-            self.layout.add_item(DockItem("preview-b", "Second Preview", preview=True), "main")
-        self.assertEqual(self.layout._find_group("main").items, ["search", "preview-a", "explorer"])
-
-        self.layout.replace_preview("main", DockItem("preview-b", "Preview B"))
-        self.assertNotIn("preview-a", self.layout.items)
-        self.assertEqual(self.layout._find_group("main").active_item, "preview-b")
-        self.layout.promote_preview("preview-b")
-        self.layout.set_pinned("preview-b")
-        self.assertEqual(self.layout._find_group("main").items[:2], ["search", "preview-b"])
+        self.layout.add_item(DockItem("pinned-2", "Pinned 2", pinned=True), "main")
+        self.assertEqual(self.layout._find_group("main").items[:2], ["search", "pinned-2"])
 
         restored = DockLayout.from_json(self.layout.to_json())
         self.assertTrue(restored.items["search"].pinned)
-        self.assertTrue(restored.items["preview-b"].pinned)
-        self.assertFalse(restored.items["preview-b"].preview)
+        self.assertTrue(restored.items["pinned-2"].pinned)
         self.assertEqual(restored.to_dict(), self.layout.to_dict())
 
-    def test_core_schema_one_migrates_items_without_pin_preview_flags(self):
+    def test_core_schema_one_migrates_items_without_pin_flags(self):
         data = self.layout.to_dict()
         data["version"] = 1
         for item in data["items"].values():
             item.pop("pinned", None)
-            item.pop("preview", None)
             item.pop("icon", None)
             item.pop("content", None)
             item.pop("close_behavior", None)
             item.pop("allowed_targets", None)
         restored = DockLayout.from_dict(data)
-        self.assertFalse(any(item.pinned or item.preview for item in restored.items.values()))
+        self.assertFalse(any(item.pinned for item in restored.items.values()))
+
+    def test_core_schema_six_migrates_without_preview_metadata(self):
+        data = self.layout.to_dict()
+        data["version"] = 6
+        data["items"]["explorer"]["preview"] = True
+
+        restored = DockLayout.from_dict(data)
+        self.assertNotIn("preview", restored.to_dict()["items"]["explorer"])
 
     def test_core_schema_two_migrates_item_descriptors(self):
         data = self.layout.to_dict()
@@ -287,7 +278,7 @@ class DockLayoutTests(unittest.TestCase):
             self.layout.add_item(DockItem("invalid-group", "Invalid"), "missing")
         self.assertEqual(self.layout.to_json(), before)
 
-    def test_move_rejects_pinned_boundary_and_preview_conflicts_atomically(self):
+    def test_move_rejects_pinned_boundary_atomically(self):
         self.layout.set_pinned("search")
         before = self.layout.to_json()
         with self.assertRaises(LayoutError):
@@ -296,24 +287,7 @@ class DockLayoutTests(unittest.TestCase):
             self.layout.move_item("search", "main", 1)
         self.assertEqual(self.layout.to_json(), before)
 
-        self.layout.replace_preview("main", DockItem("preview-a", "Preview A"))
-        self.layout.split_group("main", "preview-a", "preview-group")
-        self.layout.replace_preview("main", DockItem("preview-b", "Preview B"))
-        before = self.layout.to_json()
-        with self.assertRaises(LayoutError):
-            self.layout.move_item("preview-a", "main")
-        self.assertEqual(self.layout.to_json(), before)
-
     def test_merge_failures_leave_both_groups_unchanged(self):
-        self.layout.replace_preview("main", DockItem("preview-main", "Main Preview"))
-        self.layout.split_group("main", "preview-main", "preview-group")
-        self.layout.replace_preview("main", DockItem("preview-target", "Target Preview"))
-        before = self.layout.to_json()
-
-        with self.assertRaises(LayoutError):
-            self.layout.merge_groups("preview-group", "main")
-        self.assertEqual(self.layout.to_json(), before)
-
         plain = DockLayout()
         plain.add_item(DockItem("first", "First"), "main")
         plain.add_item(DockItem("second", "Second"), "main")

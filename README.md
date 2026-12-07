@@ -13,15 +13,15 @@ currently provides:
   panel, and a separate status bar.
 - Nested horizontal and vertical splits, resizable panes, per-item minimum
   sizes, and four-way edge docking in each dock region.
-- Tab selection, close, pin/preview behavior, pointer and keyboard reordering,
+- Tab selection, close, pinned tabs, pointer and keyboard reordering,
   cross-region moves, and minimum-size validation for drops.
 - Keyboard region focus and docking commands, including the Ctrl+Alt+Shift+G
   destination-group picker (use the arrow keys and Enter), Escape-to-cancel, and
   visible feedback when a drop is rejected.
 - Tab/Shift+Tab traverse tab controls and group content; Ctrl+W closes the
   focused tab, and Alt+Arrow reorders it while preserving focus.
-- Centered Editor mode constrains editor-group content width without changing
-  dock ownership or saved split dimensions.
+- Optional Centered Editor mode constrains editor-group content width without
+  changing dock ownership or saved split dimensions; it is off by default.
 - Versioned layout persistence through `QSettings`, including migration of
   older saved workbench layouts.
 

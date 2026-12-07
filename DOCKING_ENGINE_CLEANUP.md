@@ -12,7 +12,7 @@ is a scope guide, not authorization to start every item.
 | # | Current feature area | Why it is outside/at the edge of docking | Cleanup direction | State |
 | --- | --- | --- | --- | --- |
 | 1 | Activity Bar, built-in view catalog/order manager, IDE-named defaults | Activity Bar and fixed Explorer/Search/Source Control/Outline/Timeline/Extensions identities describe a particular IDE shell. Docking frameworks host caller-supplied items instead. | Remove the Activity Bar and fixed catalog/order workflow; use neutral generic demo dock items. Keep generic tab creation, item descriptors, docking targets, and host-supplied items. Migrate old saved activity/catalog fields safely. | Done |
-| 2 | Editor/document semantics: centered editor, preview tabs, split-within-an-item | These alter content/document presentation rather than the arrangement of dock items. | Consider as optional host/demo integrations; keep recursive dock groups and generic tabs/splits. | Not started |
+| 2 | Editor/document semantics: centered editor, preview tabs, split-within-an-item | Centering and in-item panes affect content presentation, while preview-tab replacement is document/editor policy rather than dock-group lifecycle. | Keep Centered Editor as an opt-in presentation behavior and Split Within as an opt-in `DockItem` capability; remove Preview Tabs. Preserve generic pinned tabs and group/tab operations. | Done |
 | 3 | Workbench modes and chrome: Focus/Zen, full screen, status bar | Window modes and status-bar chrome belong to an embedding application, not the dock tree. | Keep only if useful in the demo shell; don't treat them as docking-engine requirements. | Not started |
 | 4 | Presentation preferences: compact density and reduced-motion policy | These are style/platform preferences; the engine should expose transitions/styles that a host may control. | Keep presentation policy out of core model and avoid roadmap expansion here. | Not started |
 | 5 | Persistence policy: workspace/user QSettings selection and preset UI | Layout serialization is core; deciding storage scope, workspace identity, and preset UX is host policy. Named layout snapshots themselves are common docking features. | Separate generic save/restore from app-specific settings and preset UI. | Not started |
@@ -38,6 +38,10 @@ Point 1 is complete: the Activity Bar, fixed catalog/order state, and product-
 named initial tab labels are gone. Stable internal IDs remain to preserve saved
 layout references; old default and catalog-placeholder labels are normalized
 during migration and obsolete shell fields are discarded.
+
+Point 2 is complete: preview-tab replacement/promotion was removed. Centered
+Editor remains off by default, and in-item splitting remains available only for
+items that opt in with `supports_split` and a host navigation handler.
 
 The common product boundary is dock-item/layout mechanics versus host-provided
 content and application navigation. These references are behavioral research;

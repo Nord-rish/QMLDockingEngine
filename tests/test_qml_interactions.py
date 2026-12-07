@@ -627,7 +627,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
             "toggle-secondary-sidebar-button": "Show secondary sidebar",
             "toggle-panel-button": "Hide panel",
             "toggle-panel-maximize-button": "Maximize panel",
-            "open-preview-button": "Open preview tab",
         }
         for object_name, expected_name in expected_names.items():
             with self.subTest(control=object_name):
@@ -841,8 +840,7 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertEqual(feedback.role(), QAccessible.Role.AlertMessage)
         self.assertIn("rejected", feedback.text(QAccessible.Text.Name))
 
-    def test_preview_tab_replacement_promotion_and_pin_controls(self):
-        # The toolbar's controls extend past the default offscreen width.
+    def test_pin_controls_keep_tabs_in_pinned_prefix(self):
         self.window.resize(1600, self.window.height())
         QTest.qWait(40)
 
@@ -851,23 +849,14 @@ class QmlDockingInteractionTests(unittest.TestCase):
             QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
             QTest.qWait(40)
 
-        click(self._item("open-preview-button"))
-        first_preview = next(item for item in self.workbench._layouts["editor"].items if item.startswith("preview-"))
-        click(self._item("open-preview-button"))
-        previews = [item_id for item_id, item in self.workbench._layouts["editor"].items.items() if item.preview]
-        self.assertEqual(len(previews), 1)
-        self.assertNotEqual(previews[0], first_preview)
-        self.assertNotIn(first_preview, self.workbench._layouts["editor"].items)
+        click(self._item("pin-tab-editor-readme"))
+        group = self.workbench._layouts["editor"]._find_group("main")
+        self.assertEqual(group.items, ["readme", "welcome"])
+        self.assertTrue(self.workbench._layouts["editor"].items["readme"].pinned)
 
-        promote = self._item("promote-tab-editor-" + previews[0])
-        click(promote)
-        self.assertFalse(self.workbench._layouts["editor"].items[previews[0]].preview)
-
-        pin = self._item("pin-tab-editor-" + previews[0])
-        click(pin)
-        group = self.workbench._layouts["editor"]._find_item_group(previews[0])
-        self.assertTrue(self.workbench._layouts["editor"].items[previews[0]].pinned)
-        self.assertTrue(self.workbench._layouts["editor"].items[group.items[0]].pinned)
+        click(self._item("pin-tab-editor-readme"))
+        self.assertEqual(group.items, ["readme", "welcome"])
+        self.assertFalse(self.workbench._layouts["editor"].items["readme"].pinned)
 
     def test_tab_context_menu_closes_other_tabs(self):
         readme = self._item("dock-tab-editor-readme")
@@ -1158,7 +1147,14 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(self.workbench.addRegionGroupItem("editor", "main", "", "New Tab"))
 
     def test_split_item_menu_shows_two_panes_and_routes_navigation_mode(self):
-        self.assertTrue(self.workbench.selectItem("editor", "readme"))
+        split_item = {
+            "id": "host-split-item",
+            "title": "Host Split Item",
+            "supports_split": True,
+        }
+        self.assertTrue(
+            self.workbench.addDockItemFromJson("editor", "main", json.dumps(split_item))
+        )
         QTest.qWait(40)
 
         def click(item):
@@ -1167,37 +1163,47 @@ class QmlDockingInteractionTests(unittest.TestCase):
             QTest.qWait(40)
 
         def open_menu():
-            tab = self._item("dock-tab-editor-readme")
+            tab = self._item("dock-tab-editor-host-split-item")
             position = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
             QTest.mouseClick(self.window, Qt.RightButton, Qt.NoModifier, position.toPoint())
             QTest.qWait(40)
 
         navigation = QSignalSpy(self.workbench.itemPaneNavigationRequested)
         open_menu()
-        self.assertTrue(self._item("split-item-synchronized-editor-readme").isVisible())
-        click(self._item("split-item-synchronized-editor-readme"))
+        self.assertTrue(self._item("split-item-synchronized-editor-host-split-item").isVisible())
+        click(self._item("split-item-synchronized-editor-host-split-item"))
         QTest.qWait(40)
 
         first = self._item("item-split-pane-editor-main-0")
         second = self._item("item-split-pane-editor-main-1")
         self.assertTrue(first.isVisible())
         self.assertTrue(second.isVisible())
-        self.assertEqual(self.workbench._layouts["editor"].items["readme"].split_mode, "synchronized")
+        self.assertEqual(
+            self.workbench._layouts["editor"].items["host-split-item"].split_mode,
+            "synchronized",
+        )
         first.forceActiveFocus()
         QTest.keyClick(self.window, Qt.Key_Down)
-        self.assertEqual(navigation.at(0), ["editor", "readme", -1, "down", "synchronized"])
+        self.assertEqual(
+            navigation.at(0), ["editor", "host-split-item", -1, "down", "synchronized"]
+        )
 
         open_menu()
-        click(self._item("split-item-independent-editor-readme"))
+        click(self._item("split-item-independent-editor-host-split-item"))
         second.forceActiveFocus()
         QTest.keyClick(self.window, Qt.Key_Up)
-        self.assertEqual(navigation.at(1), ["editor", "readme", 1, "up", "independent"])
+        self.assertEqual(
+            navigation.at(1), ["editor", "host-split-item", 1, "up", "independent"]
+        )
 
         open_menu()
-        click(self._item("split-item-single-editor-readme"))
+        click(self._item("split-item-single-editor-host-split-item"))
         self.assertFalse(first.isVisible())
         self.assertFalse(second.isVisible())
-        self.assertEqual(self.workbench._layouts["editor"].items["readme"].split_mode, "none")
+        self.assertEqual(
+            self.workbench._layouts["editor"].items["host-split-item"].split_mode,
+            "none",
+        )
 
     def test_tab_drag_rejects_locked_group_target_with_feedback(self):
         self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)

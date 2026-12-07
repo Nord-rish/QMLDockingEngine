@@ -35,7 +35,6 @@ ApplicationWindow {
     property var sidebarTree: workbench ? JSON.parse(workbench.sidebarTreeJson) : null
     property var secondaryTree: workbench ? JSON.parse(workbench.secondaryTreeJson) : null
     property var panelTree: workbench ? JSON.parse(workbench.panelTreeJson) : null
-    property int previewCounter: 0
     property real centeredEditorMaxWidth: 960
     property bool panelHorizontal: workbench && (workbench.panelPosition === "left" || workbench.panelPosition === "right")
     property real panelAlignmentWidthFactor: workbench && workbench.panelPosition === "bottom" && workbench.panelAlignment !== "justify"
@@ -773,15 +772,6 @@ ApplicationWindow {
                                      ? "Restore panel" : "Maximize panel"
                     enabled: workbench && workbench.panelVisible
                     onClicked: workbench.setPanelMaximized(!workbench.panelMaximized)
-                }
-                ToolButton {
-                    objectName: "open-preview-button"
-                    text: "Open Preview"
-                    Accessible.name: "Open preview tab"
-                    onClicked: {
-                        window.previewCounter += 1
-                        workbench.openPreview(workbench.editorGroupId, "", "Preview " + window.previewCounter)
-                    }
                 }
                 ToolButton {
                     objectName: "toggle-full-screen-button"
@@ -1683,7 +1673,6 @@ ApplicationWindow {
                         selected: tabData.selected
                         closable: tabData.closable
                         pinned: tabData.pinned
-                        preview: tabData.preview
                         index: parent.index
                         tabCount: horizontalGroupTabs.count
                         dragState: dockDragState
@@ -1775,7 +1764,6 @@ ApplicationWindow {
                         selected: tabData.selected
                         closable: tabData.closable
                         pinned: tabData.pinned
-                        preview: tabData.preview
                         index: parent.index
                         tabCount: verticalGroupTabs.count
                         dragState: dockDragState

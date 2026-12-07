@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 DOCK_TARGETS = ("sidebar", "secondary", "editor", "panel")
 
 
@@ -40,7 +40,6 @@ class DockItem:
     min_height: float = 0
     metadata: Dict[str, Any] = field(default_factory=dict)
     pinned: bool = False
-    preview: bool = False
     icon: str = ""
     content: str = ""
     close_behavior: str = "close"
@@ -62,10 +61,8 @@ class DockItem:
                 raise LayoutError("{} must be a finite non-negative number".format(name))
         if not isinstance(self.metadata, dict):
             raise LayoutError("dock item metadata must be an object")
-        if type(self.pinned) is not bool or type(self.preview) is not bool:
-            raise LayoutError("pinned and preview flags must be booleans")
-        if self.pinned and self.preview:
-            raise LayoutError("a dock item cannot be pinned and preview at the same time")
+        if type(self.pinned) is not bool:
+            raise LayoutError("pinned flag must be a boolean")
         if not isinstance(self.icon, str) or not isinstance(self.content, str):
             raise LayoutError("dock item icon and content must be strings")
         if self.close_behavior not in ("close", "hide", "none"):
@@ -142,11 +139,9 @@ class DockLayout:
         group = self._find_group(group_id)
         if group.locked:
             raise LayoutError("target group is locked")
-        if item.preview and any(self.items[item_id].preview for item_id in group.items):
-            raise LayoutError("a group can contain at most one preview item")
         requested = self._insertion_index(index, len(group.items))
         pinned_count = sum(1 for item_id in group.items if self.items[item_id].pinned)
-        position = pinned_count if item.pinned or item.preview else max(pinned_count, requested)
+        position = pinned_count if item.pinned else max(pinned_count, requested)
         self.items[item.id] = item
         group.items.insert(position, item.id)
         group.active_item = item.id
@@ -175,7 +170,7 @@ class DockLayout:
             old_index = source.items.index(item_id)
             remaining = [existing for existing in source.items if existing != item_id]
             pinned_count = sum(1 for existing in remaining if self.items[existing].pinned)
-            position = pinned_count if index is None and (item.pinned or item.preview) else self._insertion_index(index, len(remaining))
+            position = pinned_count if index is None and item.pinned else self._insertion_index(index, len(remaining))
             if (item.pinned and position > pinned_count) or (not item.pinned and position < pinned_count):
                 raise LayoutError("tab reordering cannot cross the pinned-tab boundary")
             source.items.pop(old_index)
@@ -184,11 +179,9 @@ class DockLayout:
         else:
             if target.locked:
                 raise LayoutError("target group is locked")
-            if item.preview and any(self.items[existing].preview for existing in target.items):
-                raise LayoutError("target group already has a preview item")
             target_pinned_count = sum(1 for existing in target.items if self.items[existing].pinned)
             requested = self._insertion_index(index, len(target.items))
-            position = target_pinned_count if item.pinned or item.preview else max(target_pinned_count, requested)
+            position = target_pinned_count if item.pinned else max(target_pinned_count, requested)
             source.items.remove(item_id)
             if source.active_item == item_id:
                 source.active_item = source.items[min(len(source.items) - 1, 0)] if source.items else None
@@ -205,43 +198,12 @@ class DockLayout:
             raise LayoutError("unknown dock item id: {}".format(item_id))
         item = self.items[item_id]
         group = self._find_item_group(item_id)
-        if item.pinned == pinned and not item.preview:
+        if item.pinned == pinned:
             return
         group.items.remove(item_id)
         item.pinned = pinned
-        if pinned:
-            item.preview = False
         pinned_count = sum(1 for existing in group.items if self.items[existing].pinned)
         group.items.insert(pinned_count, item_id)
-        self.validate()
-
-    def promote_preview(self, item_id: str) -> None:
-        if item_id not in self.items:
-            raise LayoutError("unknown dock item id: {}".format(item_id))
-        self.items[item_id].preview = False
-        self.validate()
-
-    def replace_preview(self, group_id: str, item: DockItem) -> None:
-        """Open/replace a group's transient preview, or add it if none exists."""
-        item.__post_init__()
-        if item.id in self.items or self._find_node(item.id) is not None:
-            raise LayoutError("duplicate dock item id: {}".format(item.id))
-        group = self._find_group(group_id)
-        if group.locked:
-            raise LayoutError("target group is locked")
-        item.pinned = False
-        item.preview = True
-        preview_ids = [existing for existing in group.items if self.items[existing].preview]
-        if not preview_ids:
-            self.add_item(item, group_id)
-            return
-
-        old_id = preview_ids[0]
-        index = group.items.index(old_id)
-        group.items[index] = item.id
-        self.items.pop(old_id)
-        self.items[item.id] = item
-        group.active_item = item.id
         self.validate()
 
     def select_item(self, group_id: str, item_id: str) -> None:
@@ -293,8 +255,6 @@ class DockLayout:
             raise LayoutError("cannot merge a group into itself")
         if target.locked:
             raise LayoutError("target group is locked")
-        if sum(1 for item_id in source.items + target.items if self.items[item_id].preview) > 1:
-            raise LayoutError("merged group would contain multiple preview items")
         position = self._insertion_index(index, len(target.items))
         moved = list(source.items)
         target.items[position:position] = moved
@@ -464,7 +424,6 @@ class DockLayout:
                 if not node.items and not is_root:
                     raise LayoutError("non-root groups cannot be empty")
                 regular_seen = False
-                preview_count = 0
                 for item_id in node.items:
                     if not isinstance(item_id, str) or item_id not in self.items:
                         raise LayoutError("group references an unknown dock item")
@@ -473,10 +432,6 @@ class DockLayout:
                         raise LayoutError("pinned tabs must precede regular tabs")
                     if not item.pinned:
                         regular_seen = True
-                    if item.preview:
-                        preview_count += 1
-                        if preview_count > 1:
-                            raise LayoutError("a group can contain at most one preview item")
                     occurrences[item_id] = occurrences.get(item_id, 0) + 1
             else:
                 if node.orientation not in ("horizontal", "vertical"):
@@ -519,7 +474,6 @@ class DockLayout:
                     "min_height": item.min_height,
                     "metadata": copy.deepcopy(item.metadata),
                     "pinned": item.pinned,
-                    "preview": item.preview,
                     "icon": item.icon,
                     "content": item.content,
                     "close_behavior": item.close_behavior,
@@ -545,7 +499,7 @@ class DockLayout:
             if not isinstance(data, dict):
                 raise LayoutFormatError("layout must be a JSON object")
             version = data.get("version")
-            if type(version) is not int or version not in (1, 2, 3, 4, 5, SCHEMA_VERSION):
+            if type(version) is not int or version not in (1, 2, 3, 4, 5, 6, SCHEMA_VERSION):
                 raise LayoutFormatError("unsupported layout schema version")
             raw_items = data.get("items")
             if not isinstance(raw_items, dict):
@@ -561,7 +515,6 @@ class DockLayout:
                     min_height=raw.get("min_height", 0),
                     metadata=raw.get("metadata", {}),
                     pinned=raw.get("pinned", False),
-                    preview=raw.get("preview", False),
                     icon=raw.get("icon", ""),
                     content=raw.get("content", ""),
                     close_behavior=raw.get("close_behavior", "close"),
