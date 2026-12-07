@@ -10,7 +10,17 @@ import sys
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QEvent, QMimeData, QObject, QPointF, QSettings, Qt, QUrl
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QMimeData,
+    QObject,
+    QPointF,
+    QSettings,
+    Qt,
+    QUrl,
+    qInstallMessageHandler,
+)
 from PySide6.QtGui import (
     QAccessible,
     QDragEnterEvent,
@@ -92,6 +102,41 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
     def _item(self, object_name):
         return next(item for item in self._visual_items() if item.objectName() == object_name)
+
+    def test_group_metadata_bindings_do_not_emit_undefined_warnings(self):
+        warnings = []
+
+        def capture_qml_warnings(message_type, context, message):
+            if ("Unable to assign [undefined]" in message or
+                    "Cannot read property" in message or
+                    "TypeError" in message):
+                warnings.append(message)
+
+        previous_handler = qInstallMessageHandler(capture_qml_warnings)
+        try:
+            workbench = self.workbench
+            self._close_workbench()
+            self._open_workbench(workbench)
+            QTest.qWait(120)
+            self.assertTrue(
+                workbench.addDockItemFromJson(
+                    "editor",
+                    "main",
+                    json.dumps({
+                        "id": "metadata-check",
+                        "title": "Metadata Check",
+                        "supports_split": True,
+                    }),
+                )
+            )
+            self.assertTrue(
+                workbench.setItemSplitMode("editor", "main", "metadata-check", "synchronized")
+            )
+            QTest.qWait(80)
+        finally:
+            qInstallMessageHandler(previous_handler)
+
+        self.assertEqual(warnings, [])
 
     def _drag(self, source, target, x_fraction=0.5, y_fraction=0.5, drop_area=False):
         if drop_area:

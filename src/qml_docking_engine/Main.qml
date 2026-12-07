@@ -1150,7 +1150,18 @@ ApplicationWindow {
             property string region: "editor"
             property string dockGroupId: nodeData ? nodeData.id : ""
             property string dockRegion: region
-            property bool dockGroupLocked: nodeData ? nodeData.locked : false
+            property bool dockGroupLocked: !!(nodeData && nodeData.locked)
+            property string activeTitle: nodeData && typeof nodeData.activeTitle === "string"
+                                         ? nodeData.activeTitle : ""
+            property string activeContent: nodeData && typeof nodeData.activeContent === "string"
+                                           ? nodeData.activeContent : ""
+            property string activeItemId: nodeData && typeof nodeData.activeItemId === "string"
+                                          ? nodeData.activeItemId : ""
+            property bool activeSupportsSplit: !!(nodeData && nodeData.activeSupportsSplit)
+            property string activeSplitMode: nodeData && typeof nodeData.activeSplitMode === "string"
+                                             ? nodeData.activeSplitMode : "none"
+            property var activeActions: nodeData && Array.isArray(nodeData.activeActions)
+                                        ? nodeData.activeActions : []
             property bool centeredContent: region === "editor" && workbench &&
                                            workbench.centeredEditorLayout
             property int centeredMotionDuration: window.systemReducedMotion ? 0 : 180
@@ -1231,7 +1242,7 @@ ApplicationWindow {
                     property string groupId: editorGroup.dockGroupId
                     property real targetWidth: editorGroup.dockDropWidth
                     property real targetHeight: editorGroup.height
-                    property bool groupLocked: editorGroup.nodeData ? editorGroup.nodeData.locked : false
+                    property bool groupLocked: editorGroup.dockGroupLocked
                     sourceComponent: region === "sidebar" ? verticalTabStripComponent : horizontalTabStripComponent
                     onLoaded: {
                         item.nodeData = nodeData
@@ -1261,17 +1272,17 @@ ApplicationWindow {
                     Accessible.name: editorGroup.region + " group content"
                     Column {
                         visible: editorGroup.region !== "editor" || !editorGroup.nodeData ||
-                                 !editorGroup.nodeData.activeSupportsSplit ||
-                                 editorGroup.nodeData.activeSplitMode === "none"
+                                 !editorGroup.activeSupportsSplit ||
+                                 editorGroup.activeSplitMode === "none"
                         anchors.centerIn: parent
                         width: Math.min(parent.width - 48, 640)
                         spacing: window.compactMode ? 8 : 14
                         Label {
                             width: parent.width
-                            text: editorGroup.nodeData && editorGroup.nodeData.activeTitle !== undefined
+                            text: editorGroup.activeTitle.length > 0
                                   ? (editorGroup.region === "editor"
-                                     ? editorGroup.nodeData.activeTitle
-                                     : editorGroup.nodeData.activeTitle + " view") : ""
+                                     ? editorGroup.activeTitle
+                                     : editorGroup.activeTitle + " view") : ""
                             color: "#e5e5e5"
                             font.pixelSize: window.compactMode ? 20 : 24
                             horizontalAlignment: Text.AlignHCenter
@@ -1280,8 +1291,8 @@ ApplicationWindow {
                         Label {
                             objectName: "active-content-" + editorGroup.region + "-" + editorGroup.dockGroupId
                             width: parent.width
-                            text: editorGroup.nodeData && editorGroup.nodeData.activeContent
-                                  ? editorGroup.nodeData.activeContent
+                            text: editorGroup.activeContent.length > 0
+                                  ? editorGroup.activeContent
                                   : editorGroup.region === "editor" ? "Editor group content" : "Docked view content"
                             color: "#999999"
                             horizontalAlignment: Text.AlignHCenter
@@ -1291,10 +1302,9 @@ ApplicationWindow {
                             width: parent.width
                             spacing: window.compactMode ? 2 : 4
                             Repeater {
-                                model: editorGroup.nodeData && editorGroup.nodeData.activeActions
-                                       ? editorGroup.nodeData.activeActions.filter(function(action) {
-                                             return action.placement === "toolbar"
-                                         }) : []
+                                model: editorGroup.activeActions.filter(function(action) {
+                                    return action.placement === "toolbar"
+                                })
                                 delegate: ToolButton {
                                     required property var modelData
                                     objectName: "dock-action-" + editorGroup.region + "-" +
@@ -1302,27 +1312,26 @@ ApplicationWindow {
                                     text: modelData.icon ? modelData.icon : modelData.title
                                     Accessible.name: modelData.title
                                     onClicked: workbench.triggerItemAction(
-                                        editorGroup.region, editorGroup.nodeData.activeItemId, modelData.id
+                                        editorGroup.region, editorGroup.activeItemId, modelData.id
                                     )
                                 }
                             }
                             ToolButton {
                                 objectName: "dock-action-overflow-" + editorGroup.region + "-" +
                                             editorGroup.dockGroupId
-                                visible: editorGroup.nodeData && editorGroup.nodeData.activeActions &&
-                                         editorGroup.nodeData.activeActions.some(function(action) {
-                                             return action.placement === "overflow"
-                                         })
+                                visible: editorGroup.activeActions.some(function(action) {
+                                    return action.placement === "overflow"
+                                })
                                 text: "⋯"
                                 Accessible.name: "More actions for " +
-                                                (editorGroup.nodeData ? editorGroup.nodeData.activeTitle : "view")
+                                                (editorGroup.activeTitle.length > 0
+                                                 ? editorGroup.activeTitle : "item")
                                 Menu {
                                     id: itemActionsMenu
                                     Repeater {
-                                        model: editorGroup.nodeData && editorGroup.nodeData.activeActions
-                                               ? editorGroup.nodeData.activeActions.filter(function(action) {
-                                                     return action.placement === "overflow"
-                                                 }) : []
+                                        model: editorGroup.activeActions.filter(function(action) {
+                                            return action.placement === "overflow"
+                                        })
                                         delegate: MenuItem {
                                             required property var modelData
                                             objectName: "dock-action-menu-" + editorGroup.region + "-" +
@@ -1331,7 +1340,7 @@ ApplicationWindow {
                                             Accessible.name: modelData.title
                                             onTriggered: workbench.triggerItemAction(
                                                 editorGroup.region,
-                                                editorGroup.nodeData.activeItemId,
+                                                editorGroup.activeItemId,
                                                 modelData.id
                                             )
                                         }
@@ -1345,9 +1354,9 @@ ApplicationWindow {
                         objectName: "item-split-panes-" + editorGroup.region + "-" + editorGroup.dockGroupId
                         anchors.fill: parent
                         anchors.margins: 12
-                        visible: editorGroup.region === "editor" && editorGroup.nodeData &&
-                                 editorGroup.nodeData.activeSupportsSplit &&
-                                 editorGroup.nodeData.activeSplitMode !== "none"
+                        visible: editorGroup.region === "editor" &&
+                                 editorGroup.activeSupportsSplit &&
+                                 editorGroup.activeSplitMode !== "none"
                         spacing: 6
                         Repeater {
                             model: 2
@@ -1362,9 +1371,10 @@ ApplicationWindow {
                                 border.width: activeFocus ? 2 : 1
                                 border.color: activeFocus ? "#007acc" : "#3e3e42"
                                 Accessible.role: Accessible.Pane
-                                Accessible.name: (editorGroup.nodeData ? editorGroup.nodeData.activeTitle : "Item") +
+                                Accessible.name: (editorGroup.activeTitle.length > 0
+                                                   ? editorGroup.activeTitle : "Item") +
                                                   " pane " + (index + 1)
-                                Accessible.description: editorGroup.nodeData.activeSplitMode === "synchronized"
+                                Accessible.description: editorGroup.activeSplitMode === "synchronized"
                                                         ? "Synchronized item pane"
                                                         : "Independently navigable item pane"
                                 Keys.onPressed: function(event) {
@@ -1384,7 +1394,7 @@ ApplicationWindow {
                                     if (direction !== "")
                                         event.accepted = workbench.navigateItemPane(
                                             editorGroup.region,
-                                            editorGroup.nodeData.activeItemId,
+                                            editorGroup.activeItemId,
                                             index,
                                             direction
                                         )
@@ -1395,7 +1405,8 @@ ApplicationWindow {
                                     spacing: 12
                                     Label {
                                         width: parent.width
-                                        text: (editorGroup.nodeData ? editorGroup.nodeData.activeTitle : "Item") +
+                                        text: (editorGroup.activeTitle.length > 0
+                                               ? editorGroup.activeTitle : "Item") +
                                               " — Pane " + (index + 1)
                                         color: "#e5e5e5"
                                         font.pixelSize: 20
@@ -1404,14 +1415,14 @@ ApplicationWindow {
                                     }
                                     Label {
                                         width: parent.width
-                                        text: editorGroup.nodeData ? editorGroup.nodeData.activeContent : ""
+                                        text: editorGroup.activeContent
                                         color: "#999999"
                                         horizontalAlignment: Text.AlignHCenter
                                         wrapMode: Text.Wrap
                                     }
                                     Label {
                                         width: parent.width
-                                        text: editorGroup.nodeData.activeSplitMode === "synchronized"
+                                        text: editorGroup.activeSplitMode === "synchronized"
                                               ? "Synchronized navigation"
                                               : "Independent navigation"
                                         color: "#75a7e8"
