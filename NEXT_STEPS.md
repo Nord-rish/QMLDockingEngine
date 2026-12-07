@@ -11,9 +11,9 @@ Search, Source Control, code editing, terminal, or other VS Code product feature
 The engine has a UI-independent recursive layout model and a Qt Quick workbench
 for generic editor/sidebar/panel groups. It supports tab selection, close,
 reorder, grouping, splitting, cross-region moves, constrained resizing, panel
-placement/alignment/maximize, keyboard docking, floating groups, and
-workspace-scoped persistence. Panel tab lifecycle uses the same generic dock
-item/group behavior as the other regions.
+placement/alignment/maximize, keyboard docking, floating groups, and versioned,
+JSON-serializable layout snapshots. Panel tab lifecycle uses the same generic
+dock item/group behavior as the other regions; storage is host-owned.
 
 The five workspace/editor content commits were reverted. Revert commits preserve
 the original history; the content modules, QML providers, and their tests are
@@ -42,7 +42,11 @@ component metrics and reduced-motion preference outside `WorkbenchModel` and
 layout persistence. Host metric overrides follow regular-to-compact fallback;
 library defaults apply when a host does not override a metric.
 
-Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` passes 166 tests. The same virtual environment's `python -m compileall -q src tests benchmarks` also passes. The QML tests use the offscreen Qt platform and may print harmless `propagateSizeHints` notices.
+Cleanup point 5 is complete: `serializeLayout()` provides a portable JSON
+snapshot and `restoreLayout()` validates/restores it. The library/demo no longer
+chooses QSettings, workspace/user scope, automatic saves, or named-preset policy.
+
+Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` passes 164 tests. The same virtual environment's `python -m compileall -q src tests benchmarks` also passes. The QML tests use the offscreen Qt platform and may print harmless `propagateSizeHints` notices.
 
 ## Docking coverage
 
@@ -55,8 +59,8 @@ Latest verification on Windows: `$env:PYTHONPATH='src'; .\.venv\Scripts\python.e
 - Panel tabs keep active selection through Close Others, close fallback,
   panel-to-editor group moves, and serialization; QML tests cover the actual tab
   click and context-menu path.
-- Workspace-scoped save/restore, schema migrations, named layout presets, and
-  corrupt-state recovery.
+- Host-owned storage of portable snapshots, schema migrations, and atomic
+  rejection of corrupt state.
 - Automated accessibility-interface, keyboard-focus, and scaling checks.
 
 ## Remaining work

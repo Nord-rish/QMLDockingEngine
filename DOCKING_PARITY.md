@@ -11,7 +11,8 @@ validated recursive split/tab trees, constrained resize and docking operations,
 and versioned persistence. The Qt Quick shell composes host-selected editor,
 left, right, and panel containers with tab selection/reorder/close,
 cross-region docking, keyboard and pointer operations, panel
-placement/alignment/maximize, and workspace-scoped QSettings persistence.
+placement/alignment/maximize, and portable layout snapshots whose storage is
+host-selected.
 `WorkbenchFeatures` defaults each region flag off; outer regions require the
 center editor, and the demo opts into all four explicitly.
 
@@ -133,13 +134,13 @@ parity.
 
 | Priority | Feature | Acceptance criteria | Status | Notes |
 | --- | --- | --- | --- | --- |
-| P0 | Save layout | Persist region visibility, split tree, sizes, tab order, active tabs, and dock locations. | Done | The versioned workbench envelope is saved to `QSettings`, keyed by workspace when supplied; the no-workspace key remains compatible. |
-| P0 | Restore layout | Reopen the app with the prior valid layout and active selections. | Done | Startup restores the selected workspace's layout before QML load; invalid saves fall back to the default workbench. |
+| P0 | Save layout | Provide region visibility, split tree, sizes, tab order, active tabs, and dock locations as saveable state. | Done | `WorkbenchModel.serializeLayout()` returns a portable, versioned JSON snapshot; the host selects storage and save timing. |
+| P0 | Restore layout | Restore a caller-supplied valid snapshot and active selections. | Done | `restoreLayout()` validates and restores atomically; the host loads the snapshot and decides how to handle failure. |
 | P0 | Versioned schema | Layout state has a schema version and a migration path when the model changes. | Done | Core schema 7/workbench schema 15 persist split capability/mode, group locks, and floating groups alongside unified region and hidden-item state; core schema 6 drops legacy preview flags and workbench schemas 1-14 migrate atomically, dropping obsolete shell preferences. |
-| P0 | Corrupt-state recovery | Invalid or stale state falls back safely to a usable default and does not prevent startup. | Done | The workspace-aware startup restore helper rejects invalid QSettings values atomically and leaves the default workbench intact; covered by persistence tests. |
+| P0 | Corrupt-state recovery | Reject invalid or stale snapshots without partial mutation. | Done | `restoreLayout()` rejects invalid JSON/state atomically; fallback and recovery policy belongs to the host. Snapshot tests cover this behavior. |
 | P1 | Reset layout | Provide a command/action to restore default view locations and a predictable default layout. | Done | The toolbar/dialog and Ctrl+Alt+R command reset to the built-in layout only after confirmation; cancel leaves state unchanged. |
-| P1 | Workspace vs user state | Define which layout choices are global and which are saved per workspace; avoid leaking one workspace's layout into another. | Done | All workbench layout choices are scoped to the supplied workspace path; the legacy user-wide layout is used only when no workspace is supplied. `tests/test_persistence.py` verifies isolation. |
-| P2 | Named presets | Save, select, and restore named layouts. | Done | The Layout Presets dialog saves/restores/deletes validated workbench snapshots; the preset collection is workspace-scoped independently of startup layout and survives normal QSettings persistence. |
+| P1 | Workspace vs user state | Let the host choose global, per-workspace, or other storage scope. | Deferred | The engine intentionally does not define workspace identity or storage scope; hosts can store the JSON snapshot in their chosen backend. |
+| P2 | Named presets | Let hosts manage named layout snapshots if their product needs them. | Deferred | Snapshot creation and restore are generic APIs; naming, collections, storage, and preset UI are host policy and are not provided by the demo. |
 
 ### 7. Commands, focus, and accessibility
 
@@ -178,7 +179,7 @@ parity.
 1. **M0 — Core model:** docking tree, invariants, mutations, serialization, and unit tests.
 2. **M1 — Single-window docking shell:** generic regions, tab groups, splitters, drag/drop, and persistence.
 3. **M2 — Docking/workbench parity:** secondary side bar, panel placement/alignment, reset commands, keyboard operations, pinned tabs, and accessibility.
-4. **M3 — Advanced layouts:** group/panel maximize, locked groups, named presets, and floating windows where supported.
+4. **M3 — Advanced layouts:** group/panel maximize, locked groups, host-defined snapshot collections, and floating windows where supported.
 
 Milestones are ordering guidance only; feature status above is authoritative.
 

@@ -1,51 +1,33 @@
 import argparse
-import os
 import sys
 from importlib.resources import as_file, files
 
-from PySide6.QtCore import QSettings, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
 from .workbench import WorkbenchFeatures, WorkbenchModel
-from .persistence import restore_layout, save_layout as save_workbench_layout
-from .presets import LayoutPresetStore
 from .motion import system_prefers_reduced_motion
 from .presentation import DockingPresentation
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(add_help=True)
-    parser.add_argument(
-        "--workspace",
-        default=os.environ.get("QMLDOCKINGENGINE_WORKSPACE"),
-        help="workspace path used to isolate the saved docking layout",
-    )
     motion_group = parser.add_mutually_exclusive_group()
     motion_group.add_argument("--reduced-motion", dest="reduced_motion", action="store_true")
     motion_group.add_argument("--no-reduced-motion", dest="reduced_motion", action="store_false")
     parser.set_defaults(reduced_motion=None)
     args, qt_args = parser.parse_known_args(sys.argv[1:])
     app = QGuiApplication([sys.argv[0]] + qt_args)
-    app.setOrganizationName("QMLDockingEngine")
-    app.setApplicationName("QMLDockingEngine")
     engine = QQmlApplicationEngine()
     workbench = WorkbenchModel(features=WorkbenchFeatures.all_enabled())
-    settings = QSettings()
-    restore_layout(settings, workbench, args.workspace)
-    presets = LayoutPresetStore(settings, args.workspace)
     reduced_motion = (
         system_prefers_reduced_motion()
         if args.reduced_motion is None else args.reduced_motion
     )
     presentation = DockingPresentation(reduced_motion=reduced_motion)
 
-    def save_layout() -> None:
-        save_workbench_layout(settings, workbench.serializeLayout(), args.workspace)
-
-    app.aboutToQuit.connect(save_layout)
     engine.rootContext().setContextProperty("workbench", workbench)
-    engine.rootContext().setContextProperty("presets", presets)
     engine.rootContext().setContextProperty("presentation", presentation)
 
     # Keep the extracted resource alive for as long as Qt may need the file.

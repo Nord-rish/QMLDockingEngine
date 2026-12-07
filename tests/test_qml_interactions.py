@@ -16,7 +16,6 @@ from PySide6.QtCore import (
     QMimeData,
     QObject,
     QPointF,
-    QSettings,
     Qt,
     QUrl,
     qInstallMessageHandler,
@@ -34,7 +33,6 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QSignalSpy, QTest
 
 from qml_docking_engine.model import GroupNode, SplitNode
-from qml_docking_engine.presets import LayoutPresetStore
 from qml_docking_engine.presentation import DockingPresentation
 from qml_docking_engine.workbench import WorkbenchFeatures, WorkbenchModel
 
@@ -57,22 +55,16 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.window = None
         self.workbench = None
         self.presentation = None
-        self._settings_directory = tempfile.TemporaryDirectory()
-        settings_path = Path(self._settings_directory.name) / "settings.ini"
-        self.settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
-        self.presets = LayoutPresetStore(self.settings)
         self._open_workbench()
 
     def tearDown(self):
         self._close_workbench()
-        self._settings_directory.cleanup()
 
     def _open_workbench(self, workbench=None, reduced_motion=False, presentation=None):
         self.workbench = workbench or full_workbench()
         self.presentation = presentation or DockingPresentation(reduced_motion=reduced_motion)
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("workbench", self.workbench)
-        self.engine.rootContext().setContextProperty("presets", self.presets)
         self.engine.rootContext().setContextProperty("presentation", self.presentation)
         self.engine.load(QUrl.fromLocalFile(str(QML_PATH)))
         roots = self.engine.rootObjects()
@@ -124,7 +116,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
             "panel-position-control",
             "toggle-panel-maximize-button",
             "centered-editor-layout-button",
-            "manage-layout-presets-button",
             "reset-layout-button",
         ):
             with self.subTest(control=object_name):
@@ -1806,43 +1797,6 @@ class QmlDockingInteractionTests(unittest.TestCase):
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
         QTest.qWait(60)
         self.assertEqual(self.workbench.serializeLayout(), default)
-
-    def test_named_layout_presets_save_restore_and_delete_from_qml(self):
-        self.window.resize(2600, self.window.height())
-        self.workbench.setRegionVisible("secondary", True)
-        self.workbench.setPanelPosition("left")
-        self.workbench.splitEditorGroup("main", "readme", "main", "horizontal", False)
-        QTest.qWait(50)
-        saved = self.workbench.serializeLayout()
-
-        manage = self._item("manage-layout-presets-button")
-        position = manage.mapToScene(QPointF(manage.width() / 2, manage.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(40)
-        name_field = self._item("layout-preset-name-field")
-        name_field.setProperty("text", "Studio")
-        click = self._item("save-layout-preset-button")
-        position = click.mapToScene(QPointF(click.width() / 2, click.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(40)
-        self.assertIn({"name": "Studio"}, json.loads(self.presets.presetsJson))
-
-        self.workbench.setPanelPosition("right")
-        restore = self._item("restore-layout-preset-Studio")
-        position = restore.mapToScene(QPointF(restore.width() / 2, restore.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(60)
-        self.assertEqual(self.workbench.serializeLayout(), saved)
-
-        manage = self._item("manage-layout-presets-button")
-        position = manage.mapToScene(QPointF(manage.width() / 2, manage.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(40)
-        delete = self._item("delete-layout-preset-Studio")
-        position = delete.mapToScene(QPointF(delete.width() / 2, delete.height() / 2))
-        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
-        QTest.qWait(40)
-        self.assertEqual(json.loads(self.presets.presetsJson), [])
 
     def test_nested_splitters_resize_and_persist_independently(self):
         self.workbench.addRegionGroupItem("editor", "main", "", "Notes")

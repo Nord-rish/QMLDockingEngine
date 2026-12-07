@@ -25,8 +25,8 @@ currently provides:
   changing dock ownership or saved split dimensions; it is off by default.
 - Host-configurable regular/compact presentation metrics and reduced-motion
   preference, separate from persisted docking layout state.
-- Versioned layout persistence through `QSettings`, including migration of
-  older saved workbench layouts.
+- Versioned, JSON-serializable layout snapshots; the embedding host chooses
+  whether and where to store them.
 
 This project’s Python/QML implementation was generated with AI coding tools.
 It is a separate implementation: **VS Code source code is not vendored or
@@ -71,15 +71,6 @@ qml-docking-engine
 You can also run from the source checkout with `python -m qml_docking_engine`.
 The legacy `python main.py` entry point is kept for convenience.
 
-To keep layouts separate between workspaces, pass a workspace path:
-
-```bash
-qml-docking-engine --workspace path/to/workspace
-```
-
-The same value can be supplied through `QMLDOCKINGENGINE_WORKSPACE`. When no
-workspace is specified, the app continues using the existing user-wide layout.
-
 ## Core model
 
 `DockLayout` is independent of QML presentation objects:
@@ -95,6 +86,12 @@ layout.split_group("main", "notes", "notes-group", orientation="horizontal")
 saved_state = layout.to_json()
 restored = DockLayout.from_json(saved_state)
 ```
+
+`WorkbenchModel.serializeLayout()` returns the complete, versioned workbench
+snapshot as JSON text, and `restoreLayout(snapshot)` validates and restores it.
+The engine and demo do not choose a storage backend, workspace identity, or
+automatic-save policy. A host may put the string in a file, database, settings
+store, or any other format and supply it when restoring.
 
 Items can also describe their tab icon, content text, close behavior, minimum
 size, allowed workbench regions, and actions. The QML adapter accepts the same
