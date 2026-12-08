@@ -572,10 +572,11 @@ Item {
                                                 dockTabWheelScroll.stop()
                                                 const position = tabItem.x
                                                 if (position < dockTabsViewport.contentX)
-                                                    dockTabsViewport.contentX = position
+                                                    dockTabsViewport.contentX = dockTabsViewport.clampContentX(position)
                                                 else if (position + width >
                                                          dockTabsViewport.contentX + dockTabsViewport.width)
-                                                    dockTabsViewport.contentX = position + width - dockTabsViewport.width
+                                                    dockTabsViewport.contentX = dockTabsViewport.clampContentX(
+                                                        position + width - dockTabsViewport.width)
                                             }
                                             onSelectedChanged: if (selected)
                                                 ensureVisible()

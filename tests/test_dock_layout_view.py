@@ -297,13 +297,21 @@ class DockLayoutViewTests(unittest.TestCase):
         # exposing a region split zone over the tab strip.
         files_tab = find_visual_item(view, "dock-tab-main-files")
         notes_tab = find_visual_item(view, "dock-tab-main-notes")
+        # Reordering replaces the delegates. Polish before reading their new
+        # positions so the mouse press lands inside the tab viewport.
+        view.ensurePolished()
+        files_tab.parentItem().ensurePolished()
+        main_tab_viewport.setProperty("contentX", 0)
         start = files_tab.mapToScene(QPointF(files_tab.width() / 2, files_tab.height() / 2))
         before = notes_tab.mapToScene(QPointF(notes_tab.width() * 0.1, notes_tab.height() / 2))
         after = notes_tab.mapToScene(QPointF(notes_tab.width() * 0.9, notes_tab.height() / 2))
         QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start.toPoint())
         # Use an independent movement to clear the platform drag threshold;
         # the distance between these tabs can be small with some font metrics.
-        move_pointer(start + QPointF(0, 40))
+        for distance in (12, 24, 40):
+            move_pointer(start + QPointF(0, distance))
+            if view.property("tabDragging"):
+                break
         self.assertTrue(view.property("tabDragging"))
         move_pointer(before)
         QTest.qWait(30)
