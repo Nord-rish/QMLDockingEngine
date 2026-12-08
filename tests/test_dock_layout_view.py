@@ -301,8 +301,10 @@ class DockLayoutViewTests(unittest.TestCase):
         before = notes_tab.mapToScene(QPointF(notes_tab.width() * 0.1, notes_tab.height() / 2))
         after = notes_tab.mapToScene(QPointF(notes_tab.width() * 0.9, notes_tab.height() / 2))
         QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start.toPoint())
-        # Take the drag grab before sampling the leading edge of its target.
-        move_pointer(start + (before - start) * 0.5)
+        # Use an independent movement to clear the platform drag threshold;
+        # the distance between these tabs can be small with some font metrics.
+        move_pointer(start + QPointF(0, 40))
+        self.assertTrue(view.property("tabDragging"))
         move_pointer(before)
         QTest.qWait(30)
         insertion_line = find_visual_item(view, "dock-tab-insertion-indicator-main")

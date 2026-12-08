@@ -1425,10 +1425,10 @@ FocusScope {
                              ? (workbench ? workbench.panelVisible : true)
                              : (!workbench || !workbench.panelMaximized)
                     sourceComponent: dockRegionPaneComponent
-                    SplitView.preferredWidth: region === "panel" && centerSplit.orientation === Qt.Horizontal &&
-                                              workbench && !workbench.panelMaximized ? workbench.panelWidth : -1
-                    SplitView.preferredHeight: region === "panel" && centerSplit.orientation === Qt.Vertical &&
-                                               workbench && !workbench.panelMaximized ? workbench.panelHeight : -1
+                     SplitView.preferredWidth: region === "panel" && centerSplit.orientation === Qt.Horizontal && workbench
+                                               ? (workbench.panelMaximized ? centerSplit.width : workbench.panelWidth) : -1
+                     SplitView.preferredHeight: region === "panel" && centerSplit.orientation === Qt.Vertical && workbench
+                                                ? (workbench.panelMaximized ? centerSplit.height : workbench.panelHeight) : -1
                     SplitView.minimumWidth: Math.max(120, region === "editor"
                                                       ? (window.editorTree ? window.editorTree.minimumWidth : 0)
                                                       : (window.panelTree ? window.panelTree.minimumWidth / window.panelAlignmentWidthFactor : 0))
