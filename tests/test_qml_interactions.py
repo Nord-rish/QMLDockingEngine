@@ -1869,6 +1869,10 @@ class QmlDockingInteractionTests(unittest.TestCase):
                 self.assertTrue(workbench.panelMaximized)
                 self.assertFalse(editor.isVisible())
                 self.assertTrue(panel.isVisible())
+                # SplitView polishes asynchronously; offscreen macOS may still
+                # report the previous geometry after visibility has changed.
+                self.window.contentItem().ensurePolished()
+                self._item("center-split").ensurePolished()
                 extent = panel.height() if position_name in ("top", "bottom") else panel.width()
                 self.assertGreater(extent, original_extent)
                 during = json.loads(workbench.serializeLayout())
