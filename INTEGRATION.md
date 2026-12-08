@@ -1,127 +1,93 @@
 # Integrating QMLDockingEngine
 
-This project has a UI-independent docking model, an embeddable generic Qt Quick
-view, and an embeddable workbench surface. Choose the integration level that
-matches the amount of UI you want to adopt. The core and workbench paths use
-distinct model adapters and are not interchangeable.
+Use `DockLayoutView` for general-purpose panes. Choose `DockingSurface` only
+when you want an editor area with workbench regions and commands. The two
+surfaces have distinct adapters; either can live inside your own Qt Quick
+window or layout.
 
-## What the engine supplies
+## Default: embed `DockLayoutView`
 
-### `DockLayout`: state and operations, no UI
+`DockLayout` starts with an empty group called `main`. It owns item descriptors,
+the split tree, tab order, selection, sizes, and snapshots. `DockLayoutAdapter`
+publishes state and commands to QML. `DockLayoutView` renders tabs, splitters,
+and drop targets; it has no fixed editor, sidebars, or panel.
 
-`qml_docking_engine.model.DockLayout` is the lower-level core. It stores a
-recursive split tree, groups, tab order and active selections. It provides
-validated add/remove/move/reorder/split/merge/resize operations, minimum-size
-calculations, and versioned JSON serialization. `DockItem` holds docking
-metadata such as a stable ID, title, minimum dimensions, allowed targets, close
-behavior, icon, and optional text content.
+Set up the import path and adapter on your existing QML engine:
 
-This layer does **not** create Qt objects, draw a tab strip or splitter, process
-pointer/keyboard events, or render item content. Its default state is an empty
-root group called `main`; it does not seed a workspace or choose a UI.
+```python
+from pathlib import Path
 
-### `DockLayoutAdapter` and `DockLayoutView.qml`: embeddable split/tab UI
+import qml_docking_engine
+from qml_docking_engine import DockItem, DockLayout, DockLayoutAdapter
 
-`DockLayoutAdapter` exposes a `DockLayout` to QML: its current tree, minimum
-sizes, and selection, move, split, resize, and restore operations. The packaged
-`DockLayoutView.qml` is a reusable Qt Quick `Item`, not a window. It renders that
-tree recursively, applies item minimum sizes to splitters, saves splitter
-changes back to the model, and supplies tab selection/reordering/move/split
-interactions. A host can place it inside its own `RowLayout`, `SplitView`, or
-other composition.
+layout = DockLayout()
+layout.add_item(DockItem("notes", "Notes", min_width=200), "main")
 
-The host may provide a `contentDelegate` component. It receives `dockItemId`,
-`dockGroupId`, and `dockItem` properties, allowing the host to render real
-content without changing the docking view. Colors and the edge-drop threshold
-are also configurable properties. The view deliberately does not define a
-window, editor area, sidebars, panel region, or product navigation.
+# Keep a Python reference or give the adapter a long-lived QObject parent.
+dock_adapter = DockLayoutAdapter(layout, parent=engine)
+package_dir = Path(qml_docking_engine.__file__).resolve().parent
+engine.addImportPath(str(package_dir.parent))
+engine.rootContext().setContextProperty("hostDockAdapter", dock_adapter)
+```
 
-### `WorkbenchModel` and `DockingSurface.qml`: an embeddable workbench surface
+```qml
+import QtQuick
+import QtQuick.Controls
+import qml_docking_engine 1.0
 
-`WorkbenchModel` adapts docking state to Qt Quick and adds workbench concepts:
-optional editor/sidebar/panel regions, tab lifecycle, cross-region docking,
-visibility, region placement, constrained drops, and workbench snapshot
-serialization. The packaged `DockingSurface.qml` renders those regions and
-provides workbench controls and interactions, including tab/group controls,
-pointer and keyboard docking, splitters, and floating-group windows. It is an
-`Item`, so hosts can place it in their own window and provide their own chrome.
+DockLayoutView {
+    anchors.fill: parent
+    adapter: hostDockAdapter
+    contentDelegate: Component {
+        Label {
+            property string dockItemId: ""
+            property string dockGroupId: ""
+            property var dockItem: null
+            text: dockItem ? dockItem.title : "Empty group"
+        }
+    }
+    onDropRejected: function(message) { console.log(message) }
+}
+```
 
-`DockingSurface.qml` accepts `workbench` and `presentation` properties and
-consumes the `WorkbenchModel` tree/data format. It is separate from
-`DockLayoutView.qml`; the two surfaces consume different model adapters and
-tree formats. `Main.qml` remains a compatibility window wrapper, while
-`DemoWindow.qml` is the standalone demo host with its own title bar and setup.
-Hosts can style the workbench surface through its color properties, including
-`editorBackgroundColor`, `panelBackgroundColor`, `splitterColor`,
-`splitterHoverColor`, `focusAccentColor`, `accentColor`, `headingTextColor`,
-`tabIconTextColor`, `contentTitleColor`, `contentTextColor`, feedback/drag
-preview colors, `dropPreviewColor`, `groupDragHandleColor`, and
-`scrollbarThumbColor`.
-Both `DockLayoutView` and `DockingSurface` also expose
-`minimumDragPreviewWidth` and `maximumDragPreviewWidth` (defaults 128 and 360);
-the dragged-tab preview sizes to the measured label within those bounds.
+The generic view exposes colors, drag preview width bounds, an edge threshold,
+and `reducedMotion`. Its implicit size includes content minima, tab headers,
+and splitter handles. Escape cancels an active drag; Tab and arrow keys let
+users navigate the tab strip. Ctrl+W on a focused tab uses the adapter's close
+policy. `DockLayoutAdapter(can_close=...)` can veto close by item ID. The generic
+adapter closes items with `close_behavior="close"`; workbench hide/restore
+and region policies belong to the optional layer.
 
-The workbench `contentDelegate` receives `dockItem`, `dockItemId`,
-`dockRegion`, `dockGroupId`, and `dockPaneIndex`. `dockItem` includes JSON-safe
-metadata and action descriptors, so a host can select a view by stable ID or
-metadata kind and handle its own action/content behavior. The component mapping
-is a `DockingSurface` property and is never part of a serialized workbench
-snapshot.
+Seed the core model before constructing the adapter. Once mounted, use adapter
+operations, such as `addItem()` from Python, to publish changes to the view.
+If you need your own renderer or input policy, use `DockLayout` directly; it
+provides validated tree operations and creates no Qt objects.
 
-## What the host application supplies
+## Optional: embed the editor workbench
 
-Whichever path is chosen, the host owns application-specific behavior:
+`WorkbenchModel` composes named region layouts and their visibility, workbench
+tab lifecycle, cross-region docking, floating groups, and snapshots.
+`DockingSurface` renders this arrangement and its focused keyboard commands.
 
-- **Real item content.** Both `DockLayoutView.qml` and `DockingSurface.qml`
-  accept a host-owned `contentDelegate`. The delegate receives the item's ID,
-  metadata, descriptor, region/group identity, and (for in-item splits) pane
-  index. A host can dispatch on item ID or metadata type. The live QML component
-  mapping stays on the surface; serialized layout state contains only item
-  identity and JSON metadata/content, never a component instance.
-- **Item action effects.** The default workbench content card renders declared
-  toolbar/overflow actions. The host still performs their effects through
-  `WorkbenchModel.itemActionTriggered`; a custom content delegate may render its
-  own action UI from `dockItem.actions`.
-- **Persistence policy.** The models serialize/validate layout snapshots, but
-  the host chooses when to save, where to store snapshots, workspace identity,
-  and what recovery UI to show if restore fails.
-- **External payload interpretation.** The workbench can route URI-list drops
-  and emit `externalDropReceived`; the host decides what those URLs mean and
-  whether to open or import anything.
-- **Host navigation for in-item panes.** If an item opts into split-within-item,
-  the host handles `itemPaneNavigationRequested` and supplies the actual panes.
-- **Product shell.** Workspace/project navigation, window title and chrome,
-  menus, status UI, and other product features remain host responsibilities.
+```python
+import json
 
-## Defaults are not host content
+from qml_docking_engine import DockingPresentation, WorkbenchFeatures, WorkbenchModel
 
-`WorkbenchModel()` uses `WorkbenchFeatures()` with every feature disabled and
-starts with empty region layouts. Side and panel areas depend on
-`center_editor=True`. `create_demo_workbench()` explicitly enables regions and
-seeds placeholder tabs for the standalone launcher; it is not part of model
-construction. Hosts should add their own `DockItem` descriptors to the
-intended regions/groups. `resetLayout()` returns to an empty model unless a host
-sets a reset snapshot; the demo factory captures its placeholder baseline.
+workbench = WorkbenchModel(
+    parent=engine,
+    features=WorkbenchFeatures(center_editor=True, left_area=True),
+)
+presentation = DockingPresentation(parent=engine, metrics={"tabStripHeight": {"regular": 40, "compact": 32}})
+workbench.addDockItemFromJson("editor", "main", json.dumps({
+    "id": "notes", "title": "Notes", "min_width": 220,
+    "allowed_targets": ["editor", "sidebar"],
+}))
+engine.rootContext().setContextProperty("hostWorkbench", workbench)
+engine.rootContext().setContextProperty("hostPresentation", presentation)
+```
 
-`DockingPresentation` supplies default regular/compact metrics. A host may
-override metrics and reduced-motion preference. These presentation preferences
-are separate from serialized docking layout state.
-
-## Choosing an integration level
-
-### Embed the workbench surface
-
-Choose this when the editor/sidebar/panel model and supplied workbench UI fit
-your application. Construct an empty `WorkbenchModel(features=...)`, add your
-item descriptors, and instantiate `DockingSurface` inside your own window.
-Supply the model and `DockingPresentation` as properties. Set
-`contentDelegate` to render host-owned UI. `Main.qml` remains available as a
-compatibility window wrapper; the launcher uses `DemoWindow.qml` and
-`create_demo_workbench()` for placeholder content.
-
-The module import is `qml_docking_engine 1.0`; add the parent directory of the
-installed Python package to the QML engine's import paths. Then use the surface
-directly in the host composition:
+Use the same QML import path as the generic example:
 
 ```qml
 import qml_docking_engine 1.0
@@ -130,66 +96,75 @@ DockingSurface {
     anchors.fill: parent
     workbench: hostWorkbench
     presentation: hostPresentation
-    contentDelegate: hostContent
+    shortcutOverrides: ({"Ctrl+Alt+R": ""})
 }
 ```
 
-The surface keeps the supplied workbench tab and docking behavior while leaving
-window chrome and item content to the host.
+All region feature flags default to off. The side and panel regions require
+the center editor. The [editor example](README.md#try-the-examples) opts in to
+every region and supplies sample items. `resetLayout()` restores an empty
+layout unless the host calls `setResetLayoutSnapshot()`.
 
-### Embed `DockLayoutView`
+Use `shortcutsEnabled: false` to disable built-in workbench shortcuts, or
+map a default key sequence to a replacement or `""` in `shortcutOverrides`.
+Shortcuts are window-scoped and normal commands follow surface focus; Escape
+handles a drag in progress. Per-tab key bindings apply when a tab is focused.
+`WorkbenchModel(can_close=...)` accepts a synchronous `(region, item_id)`
+callback to veto destructive close commands. Keep the callback free of layout
+mutations. An application that needs an asynchronous confirmation can reject
+the first request and retry after receiving approval.
 
-Choose this when you want docking without the editor-centered workbench shell.
-Construct a `DockLayout`, wrap it in `DockLayoutAdapter`, and assign the adapter
-to a `DockLayoutView` instance. Supply dock items and, when needed, a
-`contentDelegate`; compose the view within the host's own window/layout. The
-view keeps the core model as the source of truth for its built-in tab and split
-interactions.
+The default workbench card renders item toolbar/overflow action descriptors
+and emits `itemActionTriggered`. A custom delegate can render its own actions.
+Host code interprets `externalDropReceived` URI lists and handles
+`itemPaneNavigationRequested` for in-item splits. To opt a descriptor into the
+latter, set `supports_split: true` and select `synchronized` or `independent`
+through `setItemSplitMode()`.
 
-For a filesystem-installed package, add the package's parent directory to the
-engine import paths and expose the adapter to QML:
+`DockingPresentation` supplies regular/compact metrics and reduced-motion
+preferences separately from layout state. A regular-only metric override also
+applies in compact density. Neither surface owns the host's window chrome.
+Set `controlsVisible: false` to provide your own workbench toolbar or menus;
+`confirmResetLayout()` opens the supplied reset confirmation. The editor example
+also supplies `tabAppearance` colors and strip heights, sidebar titles, and content
+margins. In the editor example, `dragGroupsFromTabStrip` opts into dragging
+from the unoccupied strip space and `sidebarTabRail` supplies a host rail with
+the primary sidebar's groups and tab interaction state. These settings are
+opt-in; the supplied default chrome remains available.
 
-```python
-from pathlib import Path
+## Content delegate lifetime
 
-import qml_docking_engine
-from qml_docking_engine import DockLayoutAdapter
+| Surface | Properties to declare on the delegate root |
+| --- | --- |
+| `DockLayoutView` | `dockItemId` (`string`), `dockGroupId` (`string`), `dockItem` (`var`) |
+| `DockingSurface` | The same three, plus optional `dockRegion` (`string`) and `dockPaneIndex` (`int`, `-1` for an unsplit item). In a floating group, the region is the source region. |
 
-engine.addImportPath(str(Path(qml_docking_engine.__file__).resolve().parent.parent))
-engine.rootContext().setContextProperty("dockAdapter", DockLayoutAdapter(layout))
-```
+The surface supplies these properties after creating the component. Bind to
+them instead of using `required` properties or relying on their values during
+the delegate's `Component.onCompleted`. A selected tab gets a delegate keyed
+to its item ID; selecting another item, moving it to another group or window,
+or hiding its container can recreate the component. Store durable state by
+`dockItemId` in the host. The [editor example](README.md#try-the-examples)
+shows this with editable drafts.
 
-Then compose the view in host QML:
+Workbench group tear-off renders the same delegate in a native window and
+preserves window identity when switching tabs. **Dock Back** or closing the
+window returns that group to the workbench. Floating-to-floating docking,
+individual-tab tear-off, and exact placement on compositors such as Wayland
+are outside the current contract.
 
-```qml
-import qml_docking_engine 1.0
+## Persistence
 
-DockLayoutView {
-    anchors.fill: parent
-    adapter: dockAdapter
-    contentDelegate: hostItemContent
-}
-```
+Use `DockLayout.to_json()` / `DockLayoutAdapter.restoreLayout()` for the generic
+view or `WorkbenchModel.serializeLayout()` / `restoreLayout()` for the
+workbench. The adapters emit `layoutChanged` after snapshot-affecting changes;
+hosts can connect a debounced save to this signal. A failed restore leaves the
+active layout unchanged. Saved workbench region extents are preferences;
+the surface enforces current content minima when laying out the panes.
 
-`examples/minimal.py` and `examples/MinimalWindow.qml` illustrate this route:
-they build mock items and host chrome, then import the packaged
-`DockLayoutView.qml` with a mock content delegate. The generic view is not a
-feature-parity replacement for the workbench surface; it intentionally omits
-workbench regions, floating windows, and product-specific behavior.
-
-### Build a custom view over `DockLayout`
-
-Choose this when the supplied generic split/tab presentation does not fit. The
-host can use `DockLayoutAdapter` or provide its own Qt-facing adapter and QML or
-widget renderer. The host then owns rendering, input, and UI policy, while
-`DockLayout` remains the validated state/operation layer.
-
-## Extension points versus visual customization
-
-`DockItem` descriptors remain the data-level extension point: identity, labels,
-metadata, minimums, docking targets, close behavior, actions, and optional text.
-The `DockingSurface` content delegate provides a host-owned renderer without
-putting a live component into serialized layout state. Hosts needing different
-tabs/groups can use `DockLayoutView` or build a custom view over `DockLayout`.
-
-For a complete minimal example run command, see [`examples/README.md`](examples/README.md).
+Snapshots contain item descriptors and JSON metadata plus placement. They do
+not contain delegate instances, edited documents, host state, feature flags,
+or presentation settings. Keep IDs stable across runs. If the application's
+current item set changed, the host should decide which snapshot entries remain
+available; the engine does not automatically reconcile missing plugins or
+renamed IDs.

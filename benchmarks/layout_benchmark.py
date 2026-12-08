@@ -2,9 +2,12 @@
 
 import argparse
 import json
+import os
 import platform
 import time
+from pathlib import Path
 
+import qml_docking_engine
 from qml_docking_engine.model import DockItem, DockLayout
 from qml_docking_engine.workbench import WorkbenchFeatures, WorkbenchModel
 
@@ -98,14 +101,86 @@ def _restore_workbench(serialized):
     return workbench
 
 
+def run_qml_benchmark(tab_count, nested_group_count):
+    """Measure a mounted workbench, including a tab update and drag preview."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject, QUrl
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuick import QQuickItem
+
+    from qml_docking_engine.presentation import DockingPresentation
+
+    app = QGuiApplication.instance() or QGuiApplication([])
+    package = Path(qml_docking_engine.__file__).resolve().parent
+    results = {}
+    for name, layout, selection in (
+        ("many_tabs", _build_tabs(tab_count), "tab-0"),
+        ("nested_groups", _build_nested_groups(nested_group_count), "group-item-{}".format(nested_group_count)),
+    ):
+        if name == "nested_groups":
+            layout.add_item(DockItem("preview-tab", "Preview tab", 80, 40), "main")
+        model = WorkbenchModel(features=WorkbenchFeatures(center_editor=True))
+        snapshot = json.loads(model.serializeLayout())
+        snapshot["regions"]["editor"] = layout.to_dict()
+        if not model.restoreLayout(json.dumps(snapshot)):
+            raise AssertionError("benchmark fixture did not restore")
+
+        presentation = DockingPresentation(reduced_motion=True)
+        engine = QQmlApplicationEngine()
+        engine.addImportPath(str(package.parent))
+        engine.rootContext().setContextProperty("workbench", model)
+        engine.rootContext().setContextProperty("presentation", presentation)
+
+        def mount():
+            engine.load(QUrl.fromLocalFile(str(package / "Main.qml")))
+            app.processEvents()
+            if not engine.rootObjects():
+                raise AssertionError("workbench failed to mount")
+            return engine.rootObjects()[0]
+
+        def select():
+            if not model.selectRegionGroupItem("editor", "main", selection):
+                raise AssertionError("benchmark selection failed")
+            app.processEvents()
+
+        mount_ms, window = _measure(mount)
+        selection_ms, _ = _measure(select)
+        drag_state = window.findChild(QObject, "dock-drag-state")
+
+        def measure_preview():
+            drag_state.beginDrag("editor", selection, "main", "Preview", "", ["editor"], 20, 100)
+            app.processEvents()
+            for offset in range(8):
+                drag_state.setProperty("sceneX", 25 + offset * 40)
+                app.processEvents()
+            drag_state.cancelDrag()
+
+        preview_ms, _ = _measure(measure_preview)
+        results[name] = {
+            "mount_ms": round(mount_ms, 3),
+            "selection_ms": round(selection_ms, 3),
+            "preview_ms": round(preview_ms, 3),
+            "render_payload_bytes": len(model.editorTreeJson.encode()),
+        }
+        window.close()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tabs", type=int, default=500)
     parser.add_argument("--groups", type=int, default=48)
+    parser.add_argument("--qml", action="store_true", help="also measure the mounted QML surfaces")
     args = parser.parse_args()
     if args.tabs < 2 or args.groups < 1:
         parser.error("--tabs must be >= 2 and --groups must be >= 1")
-    print(json.dumps(run_benchmark(args.tabs, args.groups), indent=2, sort_keys=True))
+    results = run_benchmark(args.tabs, args.groups)
+    if args.qml:
+        results["qml_workbench"] = run_qml_benchmark(args.tabs, args.groups)
+    print(json.dumps(results, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

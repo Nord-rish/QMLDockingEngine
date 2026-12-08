@@ -9,6 +9,7 @@ Item {
 
     property var adapter: null
     property Component contentDelegate: defaultContent
+    property bool reducedMotion: false
     property var layoutData: adapter
                               ? JSON.parse(adapter.layoutJson)
                               : ({"items": {}, "root": null})
@@ -26,6 +27,9 @@ Item {
     property real insertionLineThickness: 2 / Math.max(1, Screen.devicePixelRatio)
     property real minimumDragPreviewWidth: 128
     property real maximumDragPreviewWidth: 360
+    readonly property real groupChromeHeight: 72
+    readonly property real splitterThickness: 5
+    signal dropRejected(string message)
 
     property var dockGroupTargets: []
     property var dockTabTargets: []
@@ -40,8 +44,18 @@ Item {
                                     ? adapter.minimumSize(layoutData.root.id)[0] : 0
     property real minimumDockHeight: layoutData.root && adapter
                                      ? adapter.minimumSize(layoutData.root.id)[1] : 0
-    implicitWidth: minimumDockWidth
-    implicitHeight: minimumDockHeight
+    readonly property var viewMinimum: layoutData.root && adapter
+                                       ? adapter.viewMinimumSize(layoutData.root.id, groupChromeHeight, splitterThickness)
+                                       : [0, 0]
+    implicitWidth: viewMinimum[0]
+    implicitHeight: viewMinimum[1]
+
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.WindowShortcut
+        enabled: root.visible && root.tabDragging
+        onActivated: root.cancelTabDrag()
+    }
 
     function alignToDevicePixel(value) {
         const scale = Math.max(1, Screen.devicePixelRatio)
@@ -103,6 +117,11 @@ Item {
         for (let i = dockTabTargets.length - 1; i >= 0; --i) {
             const target = dockTabTargets[i]
             if (!target || !target.visible || (groupId && target.dockGroupId !== groupId))
+                continue
+            const viewport = target.dockGroupItem.tabViewport
+            const viewportPosition = viewport.mapFromItem(null, scenePosition)
+            if (viewportPosition.x < 0 || viewportPosition.x > viewport.width ||
+                    viewportPosition.y < 0 || viewportPosition.y > viewport.height)
                 continue
             const position = target.mapFromItem(null, scenePosition)
             if (position.x >= 0 && position.y >= 0 &&
@@ -211,56 +230,56 @@ Item {
     function dropPreviewEdge(group) {
         if (!tabDragging || groupAt(Qt.point(dragSceneX, dragSceneY)) !== group)
             return ""
-        return dropEdge(group, Qt.point(dragSceneX, dragSceneY))
+        const edge = dropEdge(group, Qt.point(dragSceneX, dragSceneY))
+        return canDock(group, edge) ? edge : ""
     }
 
-    function finishTabDrag(itemId, sourceGroupId, sourceIndex, scenePosition) {
-        const tabDrop = tabAt(scenePosition, "")
-        if (tabDrop) {
-            const targetGroupId = tabDrop.tab.dockGroupId
-            const after = tabDrop.after
-            let index = tabDrop.tab.dockIndex + (after ? 1 : 0)
-            if (sourceGroupId === targetGroupId && sourceIndex < index)
-                index -= 1
-            tabDragging = false
-            draggedItemId = ""
-            draggedGroupId = ""
-            draggedIndex = -1
-            adapter.moveItem(itemId, targetGroupId, index)
-            return
-        }
+    function edgeOrientation(edge) {
+        if (edge === "center")
+            return ""
+        return edge === "left" || edge === "right" ? "horizontal" : "vertical"
+    }
 
-        const tailTarget = tabStripTailAt(scenePosition)
-        if (tailTarget) {
-            tabDragging = false
-            draggedItemId = ""
-            draggedGroupId = ""
-            draggedIndex = -1
-            adapter.moveItem(itemId, tailTarget.nodeData.id, -1)
-            return
-        }
+    function canDock(group, edge) {
+        return adapter && adapter.canDockItem(draggedItemId, group.nodeData.id,
+                                              edgeOrientation(edge), group.width, group.height,
+                                              groupChromeHeight, splitterThickness)
+    }
 
-        const target = groupAt(scenePosition)
+    function cancelTabDrag() {
         tabDragging = false
         draggedItemId = ""
         draggedGroupId = ""
         draggedIndex = -1
-        if (!target || !adapter)
-            return
+    }
 
-        const edge = dropEdge(target, scenePosition)
-        if (edge !== "center") {
-            const horizontal = edge === "left" || edge === "right"
-            adapter.splitItem(
-                itemId,
-                target.nodeData.id,
-                horizontal ? "horizontal" : "vertical",
-                edge === "left" || edge === "top"
-            )
+    function finishTabDrag(itemId, sourceGroupId, sourceIndex, scenePosition) {
+        if (!adapter) {
+            cancelTabDrag()
             return
         }
-
-        adapter.moveItem(itemId, target.nodeData.id, -1)
+        const tabDrop = tabAt(scenePosition, "")
+        let group = null
+        let index = -1
+        let edge = "center"
+        if (tabDrop) {
+            group = tabDrop.tab.dockGroupItem
+            index = tabDrop.tab.dockIndex + (tabDrop.after ? 1 : 0)
+            if (sourceGroupId === group.nodeData.id && sourceIndex < index)
+                index -= 1
+        } else {
+            group = tabStripTailAt(scenePosition)
+            if (!group) {
+                group = groupAt(scenePosition)
+                if (group)
+                    edge = dropEdge(group, scenePosition)
+            }
+        }
+        cancelTabDrag()
+        if (group && !adapter.dockItem(itemId, group.nodeData.id, edgeOrientation(edge),
+                                       edge === "left" || edge === "top", index,
+                                       group.width, group.height, groupChromeHeight, splitterThickness))
+            dropRejected(qsTr("The target is locked, too small, or cannot accept this tab."))
     }
 
     Loader {
@@ -346,8 +365,8 @@ Item {
             handle: Rectangle {
                 objectName: splitView.nodeData
                             ? "dock-splitter-" + splitView.nodeData.id : "dock-splitter"
-                implicitWidth: splitView.orientation === Qt.Horizontal ? 5 : 1
-                implicitHeight: splitView.orientation === Qt.Vertical ? 5 : 1
+                implicitWidth: splitView.orientation === Qt.Horizontal ? root.splitterThickness : 1
+                implicitHeight: splitView.orientation === Qt.Vertical ? root.splitterThickness : 1
                 color: SplitHandle.pressed ? root.accentColor
                       : splitHandleHover.hovered ? root.splitterHoverColor : root.splitterColor
                 HoverHandler { id: splitHandleHover }
@@ -368,18 +387,20 @@ Item {
             }
             Repeater {
                 id: childPanes
-                model: splitView.nodeData ? splitView.nodeData.children : []
+                model: splitView.nodeData && splitView.nodeData.type === "split"
+                       ? splitView.nodeData.children.length : 0
                 delegate: Loader {
-                    required property var modelData
                     required property int index
-                    property real ratio: splitView.nodeData.sizes[index]
-                    property var minimum: root.adapter.minimumSize(modelData.id)
+                    property var modelData: splitView.nodeData && splitView.nodeData.children
+                                            ? splitView.nodeData.children[index] : null
+                    property real ratio: splitView.nodeData && splitView.nodeData.sizes
+                                         ? splitView.nodeData.sizes[index] || 0 : 0
+                    property var minimum: modelData ? root.adapter.viewMinimumSize(
+                        modelData.id, root.groupChromeHeight, root.splitterThickness) : [0, 0]
                     SplitView.minimumWidth: minimum[0]
                     SplitView.minimumHeight: minimum[1]
-                    SplitView.fillWidth: splitView.orientation === Qt.Horizontal &&
-                                         index === splitView.nodeData.children.length - 1
-                    SplitView.fillHeight: splitView.orientation === Qt.Vertical &&
-                                          index === splitView.nodeData.children.length - 1
+                    SplitView.fillWidth: splitView.orientation === Qt.Horizontal && index === childPanes.count - 1
+                    SplitView.fillHeight: splitView.orientation === Qt.Vertical && index === childPanes.count - 1
                     SplitView.preferredWidth: splitView.orientation === Qt.Horizontal
                                                ? Math.max(minimum[0], splitView.width * ratio) : -1
                     SplitView.preferredHeight: splitView.orientation === Qt.Vertical
@@ -399,7 +420,9 @@ Item {
             property var nodeData
             property var contentDropArea: contentLoader
             property var tabStripDropArea: dockTabStrip
+            property Item tabViewport: dockTabsViewport
             property bool overflowRequired: false
+            readonly property string tabOrder: JSON.stringify(nodeData ? nodeData.items : [])
             objectName: nodeData ? "dock-group-" + nodeData.id : "dock-group"
             color: root.groupColor
             border.color: root.splitterColor
@@ -430,7 +453,7 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 36
+                    height: root.groupChromeHeight / 2
                     color: root.groupHeaderColor
                     RowLayout {
                         anchors.fill: parent
@@ -452,7 +475,7 @@ Item {
                     objectName: "dock-tab-strip-" +
                                 (dockGroup.nodeData ? dockGroup.nodeData.id : "")
                     Layout.fillWidth: true
-                    height: 36
+                    height: root.groupChromeHeight / 2
                     color: root.tabStripColor
                     Item {
                         anchors.fill: parent
@@ -505,8 +528,8 @@ Item {
                                     spacing: 0
                                     Repeater {
                                         id: dockTabsRepeater
-                                        model: dockGroup.nodeData ? dockGroup.nodeData.items : []
-                                        delegate: Item {
+                                        model: JSON.parse(dockGroup.tabOrder)
+                                        delegate: Control {
                                             id: tabItem
                                             required property string modelData
                                             required property int index
@@ -520,6 +543,11 @@ Item {
                                             objectName: "dock-tab-" + dockGroupId + "-" + dockItemId
                                             property var itemInfo: root.layoutData.items[modelData]
                                             property bool selected: dockGroup.nodeData.active_item === modelData
+                                            activeFocusOnTab: true
+                                            Accessible.role: Accessible.PageTab
+                                            Accessible.name: itemInfo ? itemInfo.title : dockItemId
+                                            Accessible.checkable: true
+                                            Accessible.checked: selected
                                             implicitWidth: Math.min(220, tabLabel.implicitWidth + 34)
                                             Layout.preferredWidth: implicitWidth
                                             Layout.fillHeight: true
@@ -573,12 +601,7 @@ Item {
                                                             centroid.scenePosition
                                                         )
                                                 }
-                                                onCanceled: {
-                                                    root.tabDragging = false
-                                                    root.draggedItemId = ""
-                                                    root.draggedGroupId = ""
-                                                    root.draggedIndex = -1
-                                                }
+                                                onCanceled: root.cancelTabDrag()
                                             }
 
                                             Rectangle {
@@ -590,6 +613,14 @@ Item {
                                                     anchors.right: parent.right
                                                     height: 2
                                                     color: tabItem.selected ? root.accentColor : "transparent"
+                                                }
+                                                Rectangle {
+                                                    anchors.bottom: parent.bottom
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    width: Math.min(parent.width, 24)
+                                                    height: 2
+                                                    color: root.accentColor
+                                                    visible: tabItem.visualFocus
                                                 }
                                             }
                                             Row {
@@ -610,8 +641,30 @@ Item {
                                             }
                                             TapHandler {
                                                 acceptedButtons: Qt.LeftButton
-                                                onTapped: if (root.adapter && dockGroup.nodeData)
+                                                onTapped: if (root.adapter && dockGroup.nodeData) {
+                                                    tabItem.forceActiveFocus(Qt.MouseFocusReason)
                                                     root.adapter.selectItem(dockGroup.nodeData.id, tabItem.dockItemId)
+                                                }
+                                            }
+                                            Keys.onPressed: function(event) {
+                                                if (!root.adapter)
+                                                    return
+                                                if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                                    event.accepted = root.adapter.selectItem(dockGroupId, dockItemId)
+                                                    return
+                                                }
+                                                if (event.key === Qt.Key_W && (event.modifiers & Qt.ControlModifier)) {
+                                                    event.accepted = root.adapter.closeItem(dockItemId)
+                                                    return
+                                                }
+                                                if (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right)
+                                                    return
+                                                const next = dockTabsRepeater.itemAt(index + (event.key === Qt.Key_Left ? -1 : 1))
+                                                if (next) {
+                                                    root.adapter.selectItem(dockGroupId, next.dockItemId)
+                                                    next.forceActiveFocus(Qt.TabFocusReason)
+                                                    event.accepted = true
+                                                }
                                             }
                                         }
                                     }
@@ -640,7 +693,7 @@ Item {
                                     id: dockTabWheelScroll
                                     target: dockTabsViewport
                                     property: "contentX"
-                                    duration: 110
+                                     duration: root.reducedMotion ? 0 : 110
                                     easing.type: Easing.OutCubic
                                 }
                                 DragHandler {
@@ -717,26 +770,17 @@ Item {
                 }
             }
 
-                Loader {
+                DockContentLoader {
                     id: contentLoader
                     objectName: "dock-group-content-" +
                                 (dockGroup.nodeData ? dockGroup.nodeData.id : "")
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    property string activeItemId: dockGroup.nodeData
-                                                  ? dockGroup.nodeData.active_item || "" : ""
-                    property var itemInfo: root.layoutData.items[activeItemId]
-                    sourceComponent: root.contentDelegate
-                    onLoaded: assignContent()
-                    onActiveItemIdChanged: assignContent()
-                    onItemInfoChanged: assignContent()
-                    function assignContent() {
-                        if (!item)
-                            return
-                        item.dockItemId = activeItemId
-                        item.dockGroupId = dockGroup.nodeData ? dockGroup.nodeData.id : ""
-                        item.dockItem = itemInfo || null
-                    }
+                    itemId: dockGroup.nodeData ? dockGroup.nodeData.active_item || "" : ""
+                    groupId: dockGroup.nodeData ? dockGroup.nodeData.id : ""
+                    itemData: root.layoutData.items[itemId] || null
+                    contentDelegate: root.contentDelegate
+                    loadEmpty: true
                 }
             }
 

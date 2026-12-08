@@ -19,6 +19,7 @@ from PySide6.QtCore import (
     Qt,
     QUrl,
     qInstallMessageHandler,
+    qVersion,
 )
 from PySide6.QtGui import (
     QAccessible,
@@ -31,7 +32,7 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtQuick import QQuickItem
+from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QSignalSpy, QTest
 
 from qml_docking_engine.model import GroupNode, SplitNode
@@ -115,13 +116,48 @@ class QmlDockingInteractionTests(unittest.TestCase):
 
         # DockingSurface is nested in the window now. Include popup/menu items
         # too; Qt Quick Controls may parent those to a separate popup window.
-        popup_items = []
+        popup_items = self.window.findChildren(QQuickItem)
         for window in QGuiApplication.allWindows():
-            popup_items.extend(window.findChildren(QQuickItem))
-        return list(walk(root)) + popup_items
+            if window.contentItem() is not None:
+                popup_items.extend(walk(window.contentItem()))
+            if window is not self.window:
+                popup_items.extend(window.findChildren(QQuickItem))
+        return list(dict.fromkeys([*walk(root), *popup_items]))
 
     def _item(self, object_name):
         return next(item for item in self._visual_items() if item.objectName() == object_name)
+
+    def test_nested_group_maximize_and_restore_keeps_target_visible(self):
+        self.workbench.addRegionGroupItem("editor", "main", "nested", "Nested")
+        self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
+        self.workbench.splitRegionGroup("editor", "main", "nested", "main", "vertical", False)
+        QTest.qWait(30)
+        before = self.workbench.serializeLayout()
+        self.assertTrue(self.workbench.toggleEditorGroupMaximized("main"))
+        QTest.qWait(30)
+        self.assertTrue(self._item("editor-group-main").isVisible())
+        self.assertFalse(self._item("dock-tab-editor-readme").isVisible())
+        self.assertTrue(self.workbench.toggleEditorGroupMaximized("main"))
+        self.assertTrue(self._item("dock-tab-editor-readme").isVisible())
+        self.assertEqual(self.workbench.serializeLayout(), before)
+
+    def test_reset_shortcut_does_not_activate_from_unrelated_window(self):
+        dialog = self.window.findChild(QObject, "reset-layout-dialog")
+        other = QQuickWindow()
+        other.resize(400, 300)
+        other.show()
+        other.requestActivate()
+        QTest.qWait(30)
+        try:
+            QTest.keyClick(other, Qt.Key_R, Qt.ControlModifier | Qt.AltModifier)
+            self.assertFalse(dialog.property("visible"))
+        finally:
+            other.close()
+        self.window.requestActivate()
+        QTest.qWait(30)
+        QTest.keyClick(self.window, Qt.Key_R, Qt.ControlModifier | Qt.AltModifier)
+        self.assertTrue(dialog.property("visible"))
+        dialog.reject()
 
     def test_drag_preview_identifies_the_tab_in_hand(self):
         source = self._item("dock-tab-sidebar-explorer")
@@ -2308,9 +2344,11 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(self._item("external-drop-editor-main").isVisible())
         position = group.mapToScene(QPointF(group.width() / 2, group.height() / 2))
 
-        enter = QDragEnterEvent(position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
+        # Qt 6.8 requires QPoint; newer Qt prefers the QPointF overload.
+        event_position = position.toPoint() if qVersion().startswith("6.8.") else position
+        enter = QDragEnterEvent(event_position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
         QCoreApplication.sendEvent(self.window, enter)
-        move = QDragMoveEvent(position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
+        move = QDragMoveEvent(event_position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
         QCoreApplication.sendEvent(self.window, move)
         drop = QDropEvent(position, Qt.CopyAction, mime_data, Qt.LeftButton, Qt.NoModifier)
         QCoreApplication.sendEvent(self.window, drop)

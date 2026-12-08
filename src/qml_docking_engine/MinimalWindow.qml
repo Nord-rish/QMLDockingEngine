@@ -9,9 +9,9 @@ ApplicationWindow {
     visible: true
     width: 1120
     height: 720
-    minimumWidth: Math.max(760, dockAdapter.minimumSize(layoutData.root.id)[0] + 8)
-    minimumHeight: Math.max(480, dockAdapter.minimumSize(layoutData.root.id)[1] + 92)
-    title: "Dock Layout Example"
+    minimumWidth: Math.max(760, dockingView.implicitWidth + 2)
+    minimumHeight: Math.max(480, dockingView.implicitHeight + header.height + footer.height + 2)
+    title: "QMLDockingEngine — Minimal Dock Layout"
     color: "#17191d"
 
     property var layoutData: JSON.parse(dockAdapter.layoutJson)
@@ -74,6 +74,7 @@ ApplicationWindow {
         anchors.margins: 1
 
         DockLayoutView {
+            id: dockingView
             anchors.fill: parent
             adapter: dockAdapter
             contentDelegate: mockContentComponent
@@ -81,6 +82,11 @@ ApplicationWindow {
             groupHeaderColor: "#24272e"
             tabStripColor: "#202329"
             accentColor: "#8294ff"
+            reducedMotion: typeof presentation !== "undefined" && presentation.reducedMotion
+            onDropRejected: function(message) {
+                statusLabel.text = message
+                statusTimer.restart()
+            }
         }
     }
 
@@ -98,8 +104,14 @@ ApplicationWindow {
                 color: "#858b98"
                 font.pixelSize: 11
             }
-            Label { text: "Ready"; color: "#8ccf9b"; font.pixelSize: 11 }
+            Label { id: statusLabel; text: "Ready"; color: "#8ccf9b"; font.pixelSize: 11 }
         }
+    }
+
+    Timer {
+        id: statusTimer
+        interval: 2500
+        onTriggered: statusLabel.text = "Ready"
     }
 
     Component {

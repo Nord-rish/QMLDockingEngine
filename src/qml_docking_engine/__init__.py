@@ -15,7 +15,7 @@ from .model import (
     WorkbenchRegionNode,
     WorkbenchSplitNode,
 )
-from .workbench import WorkbenchFeatures
+from .workbench import WorkbenchFeatures, WorkbenchModel
 from .presentation import DockingPresentation
 
 __all__ = [
@@ -32,6 +32,7 @@ __all__ = [
     "WorkbenchRegionNode",
     "WorkbenchSplitNode",
     "WorkbenchFeatures",
+    "WorkbenchModel",
     "DockingPresentation",
     "main",
 ]

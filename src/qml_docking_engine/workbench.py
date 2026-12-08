@@ -5,11 +5,15 @@ import json
 import math
 import uuid
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, QObject, Property, Qt, Signal, Slot
+from PySide6.QtGui import QGuiApplication
 
-from .model import DOCK_TARGETS, DockItem, DockLayout, GroupNode, SplitNode, WorkbenchLayout
+from .model import (
+    DOCK_TARGETS, DockItem, DockLayout, GroupNode, SplitNode, WorkbenchLayout,
+    dock_minimum, fits_dock_extent,
+)
 
 
 WORKBENCH_SCHEMA_VERSION = 15
@@ -152,21 +156,11 @@ class DockTabListModel(QAbstractListModel):
             for row in range(self.rowCount())
         ]
 
-    def refresh(self) -> None:
-        self.beginResetModel()
-        self.endResetModel()
-
-    def set_layout(self, layout: DockLayout) -> None:
+    def set_layout(self, layout: DockLayout, group_id: Optional[str] = None) -> None:
         self.beginResetModel()
         self._layout = layout
-        self.endResetModel()
-
-    def set_group_id(self, group_id: str) -> None:
-        if self._group_id == group_id:
-            self.refresh()
-            return
-        self.beginResetModel()
-        self._group_id = group_id
+        if group_id is not None:
+            self._group_id = group_id
         self.endResetModel()
 
 
@@ -178,6 +172,7 @@ class WorkbenchModel(QObject):
     :func:`qml_docking_engine.demo.create_demo_workbench`.
     """
 
+    layoutChanged = Signal()
     sidebarTabsChanged = Signal()
     secondaryTabsChanged = Signal()
     editorTabsChanged = Signal()
@@ -213,11 +208,14 @@ class WorkbenchModel(QObject):
         self,
         parent: QObject = None,
         features: Optional[WorkbenchFeatures] = None,
+        *,
+        can_close: Optional[Callable[[str, str], bool]] = None,
     ) -> None:
         super().__init__(parent)
         if features is not None and not isinstance(features, WorkbenchFeatures):
             raise TypeError("features must be a WorkbenchFeatures instance")
         self._features = features if features is not None else WorkbenchFeatures()
+        self._can_close = can_close
         self._layouts: Dict[str, DockLayout] = {
             "sidebar": DockLayout(),
             "secondary": DockLayout(),
@@ -282,12 +280,19 @@ class WorkbenchModel(QObject):
     def _visible_item_count(self, layout: DockLayout) -> int:
         return len(layout.items) - len(self._hidden_items.intersection(layout.items))
 
-    def _remove_region_item(self, layout: DockLayout, item_id: str) -> None:
+    def _has_item(self, item_id: str) -> bool:
+        return any(item_id in layout.items for layout in self._layouts.values()) or any(
+            item_id in floating["layout"].items for floating in self._floating_groups.values()
+        )
+
+    def _visible_tabs(self, group: GroupNode) -> List[str]:
+        return [item_id for item_id in group.items if item_id not in self._hidden_items]
+
+    def _remove_region_item(self, layout: DockLayout, item_id: str) -> bool:
         layout.remove_item(item_id)
         was_hidden = item_id in self._hidden_items
         self._hidden_items.discard(item_id)
-        if was_hidden:
-            self.hiddenViewsChanged.emit()
+        return was_hidden
 
     @staticmethod
     def _neutralize_legacy_default_labels(layout: DockLayout) -> None:
@@ -378,19 +383,16 @@ class WorkbenchModel(QObject):
                 }
 
             tabs = [
-                json.dumps(
-                    {
-                        **item_descriptor(item_id),
-                        "itemId": item_id,
-                        "groupLocked": node.locked,
-                        "selected": item_id == node.active_item and item_id not in hidden_items,
-                        "closable": (
-                            layout.items[item_id].close_behavior != "none"
-                            and (len(visible_items) > 1 or visible_region_count > 1)
-                        ),
-                    },
-                    sort_keys=True,
-                )
+                {
+                    **item_descriptor(item_id),
+                    "itemId": item_id,
+                    "groupLocked": node.locked,
+                    "selected": item_id == node.active_item,
+                    "closable": (
+                        layout.items[item_id].close_behavior != "none"
+                        and (len(visible_items) > 1 or visible_region_count > 1)
+                    ),
+                }
                 for item_id in visible_items
             ]
             data = {
@@ -443,7 +445,7 @@ class WorkbenchModel(QObject):
                 "id": node.id,
                 "orientation": node.orientation,
                 "sizes": list(node.sizes),
-                "children": [json.dumps(child, sort_keys=True) for child in children],
+                "children": children,
             }
         data["minimumWidth"] = minimum_width
         data["minimumHeight"] = minimum_height
@@ -475,6 +477,16 @@ class WorkbenchModel(QObject):
             size[1] for size in child_sizes
         )
 
+    def _node_minimum_size(self, layout, node, hidden_items=None):
+        if isinstance(node, GroupNode):
+            width, height = self._visible_minimum_size(layout, node, hidden_items)
+            return max(120.0, width), height + TAB_STRIP_HEIGHT
+        child_sizes = [self._node_minimum_size(layout, child, hidden_items) for child in node.children]
+        widths, heights = zip(*child_sizes)
+        if node.orientation == "horizontal":
+            return sum(widths), max(heights)
+        return max(widths), sum(heights)
+
     def _region_minimum_size(
         self,
         region: str,
@@ -482,8 +494,7 @@ class WorkbenchModel(QObject):
         hidden_items: Optional[set] = None,
     ) -> Tuple[float, float]:
         layout = layout or self._layouts[region]
-        data = self._region_node_data(region, layout.root, layout, hidden_items)
-        return data["minimumWidth"], data["minimumHeight"]
+        return self._node_minimum_size(layout, layout.root, hidden_items)
 
     @Property(QObject, notify=panelTabsChanged)
     def panelTabs(self) -> QObject:
@@ -566,6 +577,10 @@ class WorkbenchModel(QObject):
     def centerEditorEnabled(self) -> bool:
         return self._features.center_editor
 
+    @Property(float, constant=True)
+    def defaultTabStripHeight(self) -> float:
+        return TAB_STRIP_HEIGHT
+
     @Property(bool, constant=True)
     def leftAreaEnabled(self) -> bool:
         return self._features.center_editor and self._features.left_area
@@ -594,6 +609,10 @@ class WorkbenchModel(QObject):
     @Slot(str, result=bool)
     def regionEnabled(self, region: str) -> bool:
         return self._region_enabled(region)
+
+    @Slot(str, result=str)
+    def baseGroupId(self, region: str) -> str:
+        return self._group_ids.get(region, "") if self._region_enabled(region) else ""
 
     @Property(str, notify=maximizedEditorGroupChanged)
     def maximizedEditorGroupId(self) -> str:
@@ -639,7 +658,11 @@ class WorkbenchModel(QObject):
                     "activeTitle": node_data["activeTitle"],
                     "activeContent": node_data["activeContent"],
                     "activeItemId": node_data["activeItemId"],
-                    "tabs": [json.loads(tab) for tab in node_data["tabs"]],
+                    "activeItem": node_data["activeItem"],
+                    "groupId": layout.root.id,
+                    "minimumWidth": node_data["minimumWidth"],
+                    "minimumHeight": node_data["minimumHeight"],
+                    "tabs": node_data["tabs"],
                 }
             )
         return json.dumps(floating_groups, sort_keys=True)
@@ -676,19 +699,22 @@ class WorkbenchModel(QObject):
     def selectRegionGroupItem(self, region: str, group_id: str, item_id: str) -> bool:
         if region not in self._layouts or not self._region_enabled(region):
             return False
-        if item_id in self._hidden_items:
-            self.setItemVisible(region, item_id, True)
         layout = self._layouts[region]
         try:
             group = layout._find_group(group_id)
             if item_id not in group.items:
                 return False
-            if group.active_item == item_id:
+            was_hidden = item_id in self._hidden_items
+            if group.active_item == item_id and not was_hidden:
                 return True
             layout.select_item(group_id, item_id)
         except ValueError:
             return False
+        if was_hidden:
+            self._hidden_items.remove(item_id)
         self._emit_region_changed(region)
+        if was_hidden:
+            self.hiddenViewsChanged.emit()
         return True
 
     @Slot(str, str, str, str, result=bool)
@@ -712,7 +738,7 @@ class WorkbenchModel(QObject):
             while title in existing_titles:
                 title = "{} {}".format(base_title, suffix)
                 suffix += 1
-        if any(item_id in region_layout.items for region_layout in self._layouts.values()):
+        if self._has_item(item_id):
             return False
 
         try:
@@ -750,10 +776,10 @@ class WorkbenchModel(QObject):
             )
             if region not in item.allowed_targets:
                 return False
-            if any(item.id in layout.items for layout in self._layouts.values()):
+            if self._has_item(item.id):
                 return False
             self._layouts[region].add_item(item, group_id)
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
             return False
         self._emit_region_changed(region)
         return True
@@ -909,9 +935,12 @@ class WorkbenchModel(QObject):
             while title in existing_titles:
                 title = "{} {}".format(base_title, suffix)
                 suffix += 1
-        if any(item_id in region_layout.items for region_layout in self._layouts.values()):
+        if self._has_item(item_id):
             return False
-        item = DockItem(item_id, title, min_width=180, min_height=120)
+        try:
+            item = DockItem(item_id, title, min_width=180, min_height=120)
+        except ValueError:
+            return False
         if not self._region_group_drop_fits(
             layout, group, group, item, orientation, target_width, target_height
         ):
@@ -933,7 +962,6 @@ class WorkbenchModel(QObject):
         except ValueError:
             return False
         self._layouts[region] = candidate
-        self._tab_models[region].set_layout(candidate)
         self._emit_region_changed(region)
         return True
 
@@ -955,8 +983,12 @@ class WorkbenchModel(QObject):
             return False
         if item.close_behavior == "hide":
             return self.setItemVisible(region, item_id, False)
-        self._remove_region_item(layout, item_id)
+        if self._can_close is not None and not self._can_close(region, item_id):
+            return False
+        was_hidden = self._remove_region_item(layout, item_id)
         self._emit_region_changed(region)
+        if was_hidden:
+            self.hiddenViewsChanged.emit()
         return True
 
     @Slot(str, str, str, result=bool)
@@ -977,16 +1009,7 @@ class WorkbenchModel(QObject):
             if existing != item_id and existing not in self._hidden_items
             and not layout.items[existing].pinned and layout.items[existing].close_behavior != "none"
         ]
-        if not to_close:
-            return False
-        for existing in to_close:
-            if layout.items[existing].close_behavior == "hide":
-                self.setItemVisible(region, existing, False)
-            else:
-                self._remove_region_item(layout, existing)
-        layout.select_item(group_id, item_id)
-        self._emit_region_changed(region)
-        return True
+        return self._close_group_tabs(region, group_id, to_close, item_id)
 
     @Slot(str, str, str, result=bool)
     def closeRegionGroup(self, region: str, group_id: str, item_id: str) -> bool:
@@ -1007,26 +1030,38 @@ class WorkbenchModel(QObject):
         ]
         keep = pinned[:]
         visible_items = [existing for existing in group.items if existing not in self._hidden_items]
-        if not keep and self._visible_item_count(layout) == len(visible_items):
+        if not set(keep).intersection(visible_items) and self._visible_item_count(layout) == len(visible_items):
             # A region must remain usable even when its only group is closed.
-            keep = [item_id] if item_id in visible_items else []
+            if visible_items:
+                keep.append(item_id if item_id in visible_items else visible_items[0])
         to_close = [
             existing for existing in group.items
             if existing not in keep and existing not in self._hidden_items
         ]
-        if not to_close:
-            return False
+        active = group.active_item if group.active_item in keep else next(iter(keep), None)
+        return self._close_group_tabs(region, group_id, to_close, active)
 
-        for existing in to_close:
+    def _close_group_tabs(self, region, group_id, item_ids, active_item):
+        if not item_ids:
+            return False
+        layout = self._layouts[region]
+        if self._can_close is not None and any(
+            layout.items[item_id].close_behavior == "close" and not self._can_close(region, item_id)
+            for item_id in item_ids
+        ):
+            return False
+        hidden_changed = False
+        for existing in item_ids:
             if layout.items[existing].close_behavior == "hide":
-                self.setItemVisible(region, existing, False)
+                self._hidden_items.add(existing)
+                hidden_changed = True
             else:
                 self._remove_region_item(layout, existing)
-        if keep:
-            remaining_group = layout._find_group(group_id)
-            active = next((existing for existing in keep if existing == remaining_group.active_item), keep[0])
-            layout.select_item(group_id, active)
+        if active_item is not None:
+            layout.select_item(group_id, active_item)
         self._emit_region_changed(region)
+        if hidden_changed:
+            self.hiddenViewsChanged.emit()
         return True
 
     @Slot(str, str, result=bool)
@@ -1118,15 +1153,15 @@ class WorkbenchModel(QObject):
         layout = self._layouts[region]
         try:
             group = layout._find_group(group_id)
-        except ValueError:
+            visible = self._visible_tabs(group)
+            if item_id not in visible or type(index) is not int or not 0 <= index < len(visible):
+                return False
+            old_index = visible.index(item_id)
+            if old_index == index:
+                return True
+            return self.dropRegionGroupItem(region, group_id, item_id, visible[index], old_index < index)
+        except (TypeError, ValueError):
             return False
-        if item_id not in group.items or isinstance(index, bool) or index < 0 or index >= len(group.items):
-            return False
-        if group.items.index(item_id) == index:
-            return True
-        layout.move_item(item_id, group_id, index)
-        self._emit_region_changed(region)
-        return True
 
     @Slot(str, str, str, result=bool)
     def moveRegionGroupItemToEnd(self, region: str, group_id: str, item_id: str) -> bool:
@@ -1171,14 +1206,7 @@ class WorkbenchModel(QObject):
             return False
         if item_id not in source.items:
             return False
-        if region not in layout.items[item_id].allowed_targets:
-            return False
-        try:
-            layout.move_item(item_id, target.id, None if index < 0 else index)
-        except (TypeError, ValueError):
-            return False
-        self._emit_region_changed(region)
-        return True
+        return self._dock_item_to_group(region, item_id, region, target.id, "", False, 0, 0, index)
 
     @Slot(str, str, str, result=str)
     def neighboringGroup(self, region: str, group_id: str, direction: str) -> str:
@@ -1188,6 +1216,17 @@ class WorkbenchModel(QObject):
             return self._layouts[region].neighboring_group(group_id, direction) or ""
         except ValueError:
             return ""
+
+    @Slot(str, str, str, result=bool)
+    def swapRegionGroups(self, region: str, source_id: str, target_id: str) -> bool:
+        if region not in self._layouts or not self._region_enabled(region):
+            return False
+        try:
+            self._layouts[region].swap_groups(source_id, target_id)
+        except ValueError:
+            return False
+        self._emit_region_changed(region)
+        return True
 
     @Slot(str, str, str, result=bool)
     @Slot(str, str, str, float, float, result=bool)
@@ -1236,18 +1275,10 @@ class WorkbenchModel(QObject):
             or (target_region == "panel" and self._panel_position in ("left", "right"))
             else "horizontal"
         )
-        source_minimum = self._region_node_data(source_region, source_group, source_layout)
-        target_minimum = self._region_node_data(target_region, target_layout.root, target_layout)
-        if target_is_empty:
-            required_width = source_minimum["minimumWidth"]
-            required_height = source_minimum["minimumHeight"]
-        elif orientation == "horizontal":
-            required_width = target_minimum["minimumWidth"] + source_minimum["minimumWidth"]
-            required_height = max(target_minimum["minimumHeight"], source_minimum["minimumHeight"])
-        else:
-            required_width = max(target_minimum["minimumWidth"], source_minimum["minimumWidth"])
-            required_height = target_minimum["minimumHeight"] + source_minimum["minimumHeight"]
-        if not self._fits_dimensions(required_width, required_height, target_width, target_height):
+        source_minimum = self._node_minimum_size(source_layout, source_group)
+        target_minimum = self._region_minimum_size(target_region, target_layout)
+        required = source_minimum if target_is_empty else dock_minimum(target_minimum, source_minimum, orientation)
+        if not fits_dock_extent(required, target_width, target_height):
             return False
 
         source_copy = copy.deepcopy(source_layout)
@@ -1262,6 +1293,7 @@ class WorkbenchModel(QObject):
             if isinstance(target_copy.root, GroupNode) and not target_copy.root.items:
                 target_copy.root.items = list(source_items)
                 target_copy.root.active_item = active_item
+                target_copy.root.locked = source_group.locked
             else:
                 new_group_id = "{}-group-{}".format(target_region, uuid.uuid4())
                 split_id = "{}-split-{}".format(target_region, uuid.uuid4())
@@ -1269,6 +1301,7 @@ class WorkbenchModel(QObject):
                     id=new_group_id,
                     items=list(source_items),
                     active_item=active_item,
+                    locked=source_group.locked,
                 )
                 target_copy.root = SplitNode(
                     id=split_id,
@@ -1288,12 +1321,10 @@ class WorkbenchModel(QObject):
 
         self._layouts[source_region] = source_copy
         self._layouts[target_region] = target_copy
-        self._tab_models[source_region].set_layout(source_copy)
-        self._tab_models[target_region].set_layout(target_copy)
         if target_region in self._visible:
-            self.setRegionVisible(target_region, True)
+            self._set_region_visible(target_region, True, notify=False)
         self._workbench_layout.validate()
-        self._emit_region_changed(source_region)
+        self._emit_region_changed(source_region, notify=False)
         self._emit_region_changed(target_region)
         return True
 
@@ -1331,7 +1362,6 @@ class WorkbenchModel(QObject):
             return ""
 
         self._layouts[region] = source_copy
-        self._tab_models[region].set_layout(source_copy)
         self._floating_groups[floating_id] = {
             "source_region": region,
             "source_group_id": group_id,
@@ -1341,8 +1371,9 @@ class WorkbenchModel(QObject):
             "width": 720.0,
             "height": 480.0,
         }
-        self._emit_region_changed(region)
+        self._emit_region_changed(region, notify=False)
         self.floatingGroupsChanged.emit()
+        self.layoutChanged.emit()
         return floating_id
 
     @Slot(str, str, result=bool)
@@ -1359,6 +1390,7 @@ class WorkbenchModel(QObject):
         except ValueError:
             return False
         self.floatingGroupsChanged.emit()
+        self.layoutChanged.emit()
         return True
 
     @Slot(str, str, str, result=bool)
@@ -1401,18 +1433,13 @@ class WorkbenchModel(QObject):
             or (target_region == "panel" and self._panel_position in ("left", "right"))
             else "horizontal"
         )
-        source_minimum = self._region_node_data("editor", source_group, source_layout)
-        target_minimum = self._region_node_data(target_region, target_group, target_layout)
-        if target_group is target_layout.root and not target_group.items:
-            required_width = source_minimum["minimumWidth"]
-            required_height = source_minimum["minimumHeight"]
-        elif orientation == "horizontal":
-            required_width = target_minimum["minimumWidth"] + source_minimum["minimumWidth"]
-            required_height = max(target_minimum["minimumHeight"], source_minimum["minimumHeight"])
-        else:
-            required_width = max(target_minimum["minimumWidth"], source_minimum["minimumWidth"])
-            required_height = target_minimum["minimumHeight"] + source_minimum["minimumHeight"]
-        if not self._fits_dimensions(required_width, required_height, target_width, target_height):
+        empty_target = target_group is target_layout.root and not target_group.items
+        if empty_target and target_group.locked:
+            return False
+        source_minimum = self._node_minimum_size(source_layout, source_group)
+        target_minimum = self._node_minimum_size(target_layout, target_group)
+        required = source_minimum if empty_target else dock_minimum(target_minimum, source_minimum, orientation)
+        if not fits_dock_extent(required, target_width, target_height):
             return False
 
         target_copy = copy.deepcopy(target_layout)
@@ -1439,12 +1466,12 @@ class WorkbenchModel(QObject):
             return False
 
         self._layouts[target_region] = target_copy
-        self._tab_models[target_region].set_layout(target_copy)
         self._floating_groups.pop(floating_id)
         if target_region in self._visible:
-            self.setRegionVisible(target_region, True)
-        self._emit_region_changed(target_region)
+            self._set_region_visible(target_region, True, notify=False)
+        self._emit_region_changed(target_region, notify=False)
         self.floatingGroupsChanged.emit()
+        self.layoutChanged.emit()
         return True
 
     @Slot(str, float, float, float, float)
@@ -1460,7 +1487,27 @@ class WorkbenchModel(QObject):
             return
         if width < 320 or height < 240:
             return
-        data.update(x=float(x), y=float(y), width=float(width), height=float(height))
+        bounds = dict(x=float(x), y=float(y), width=float(width), height=float(height))
+        if any(data[key] != value for key, value in bounds.items()):
+            data.update(bounds)
+            self.floatingGroupsChanged.emit()
+            self.layoutChanged.emit()
+
+    @Slot(float, float, float, float, result="QVariantList")
+    def visibleFloatingBounds(self, x: float, y: float, width: float, height: float) -> list:
+        app = QGuiApplication.instance()
+        if not isinstance(app, QGuiApplication) or not app.primaryScreen():
+            return [x, y, width, height]
+        areas = [screen.availableGeometry() for screen in app.screens()]
+        # Preserve positions on any screen with room to grab the title bar.
+        if any(area.left() <= x <= area.right() - 80 and area.top() <= y <= area.bottom() - 24
+               for area in areas):
+            return [x, y, width, height]
+        area = app.primaryScreen().availableGeometry()
+        width = min(width, area.width())
+        height = min(height, area.height())
+        return [area.left() + (area.width() - width) / 2,
+                area.top() + (area.height() - height) / 2, width, height]
 
     @Slot(str, str, str, str, str, bool, result=str)
     def splitRegionGroup(
@@ -1486,11 +1533,9 @@ class WorkbenchModel(QObject):
             return ""
         if region not in layout.items[item_id].allowed_targets:
             return ""
-        if source is not target:
-            layout.move_item(item_id, target.id)
         new_group_id = "{}-{}".format(region, uuid.uuid4())
         try:
-            split_id = layout.split_group(target.id, item_id, new_group_id, orientation, before)
+            split_id = layout.dock_item_to_split(item_id, target.id, new_group_id, orientation, before)
         except ValueError:
             return ""
         self._emit_region_changed(region)
@@ -1501,13 +1546,18 @@ class WorkbenchModel(QObject):
         if region not in self._layouts or not self._region_enabled(region):
             return
         try:
+            layout = self._layouts[region]
+            split = layout._find_split(split_id)
+            previous = split.sizes
             payload = json.loads(serialized_sizes)
             if isinstance(payload, dict):
-                self._layouts[region].resize_split(split_id, payload["sizes"], payload.get("extent"))
+                layout.resize_split(split_id, payload["sizes"], payload.get("extent"))
             else:
-                self._layouts[region].resize_split(split_id, payload)
-        except (KeyError, TypeError, ValueError):
+                layout.resize_split(split_id, payload)
+        except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
             return
+        if split.sizes != previous:
+            self._emit_region_changed(region)
 
     @Slot(str, str, str, str, str, float, float, result=bool)
     def canDockItemToGroup(
@@ -1539,10 +1589,12 @@ class WorkbenchModel(QObject):
             if len(source_group.items) < 2:
                 return False
         elif source_layout is not target_layout:
-            if source_region != "secondary" and len(source_layout.items) <= 1:
+            if source_region != "secondary" and self._visible_item_count(source_layout) <= 1:
                 return False
             if item_id in target_layout.items:
                 return False
+        if item_id in self._hidden_items:
+            return False
         item = source_layout.items[item_id]
         if target_region not in item.allowed_targets:
             return False
@@ -1635,14 +1687,13 @@ class WorkbenchModel(QObject):
         except ValueError:
             return False
 
+        if item_id in self._hidden_items or type(target_index) is not int or type(before) is not bool:
+            return False
+
         if source_layout is target_layout and source_group is target_group:
             if not orientation:
                 if target_index >= 0:
-                    try:
-                        source_layout.move_item(item_id, target_group.id, target_index)
-                    except (TypeError, ValueError):
-                        return False
-                    self._emit_region_changed(source_region)
+                    return self.moveRegionGroupItem(source_region, target_group.id, item_id, target_index)
                 return True
             if not self._region_group_drop_fits(
                 target_layout, target_group, source_group, source_layout.items[item_id],
@@ -1660,17 +1711,19 @@ class WorkbenchModel(QObject):
         ):
             return False
 
+        visible = self._visible_tabs(target_group)
+        if target_index > len(visible):
+            return False
+        index = target_group.items.index(visible[target_index]) if 0 <= target_index < len(visible) else None
+
         if source_layout is target_layout:
             try:
                 target_id = target_group.id
-                source_layout.move_item(
-                    item_id,
-                    target_id,
-                    None if target_index < 0 else target_index,
-                )
                 if orientation:
                     new_group_id = "{}-{}".format(target_region, uuid.uuid4())
-                    target_layout.split_group(target_id, item_id, new_group_id, orientation, before)
+                    target_layout.dock_item_to_split(item_id, target_id, new_group_id, orientation, before)
+                else:
+                    source_layout.move_item(item_id, target_id, index)
             except ValueError:
                 return False
             self._emit_region_changed(source_region)
@@ -1678,34 +1731,29 @@ class WorkbenchModel(QObject):
 
         # The secondary sidebar is an optional view container and may be left
         # empty; the three initially populated regions must retain one item.
-        protected_last_item = source_region != "secondary" and len(source_layout.items) <= 1
+        protected_last_item = source_region != "secondary" and self._visible_item_count(source_layout) <= 1
         if protected_last_item or item_id in target_layout.items:
             return False
 
-        source_snapshot = source_layout.to_dict()
-        target_snapshot = target_layout.to_dict()
+        source_candidate = copy.deepcopy(source_layout)
+        target_candidate = copy.deepcopy(target_layout)
         try:
-            target_layout.add_item(
+            target_candidate.add_item(
                 item,
                 target_group_id,
-                None if target_index < 0 else target_index,
+                index,
             )
-            source_layout.remove_item(item_id)
+            source_candidate.remove_item(item_id)
             if orientation:
                 new_group_id = "{}-{}".format(target_region, uuid.uuid4())
-                target_layout.split_group(target_group_id, item_id, new_group_id, orientation, before)
+                target_candidate.split_group(target_group_id, item_id, new_group_id, orientation, before)
         except ValueError:
-            source_layout = DockLayout.from_dict(source_snapshot)
-            target_layout = DockLayout.from_dict(target_snapshot)
-            self._layouts[source_region] = source_layout
-            self._layouts[target_region] = target_layout
-            self._tab_models[source_region].set_layout(source_layout)
-            self._tab_models[target_region].set_layout(target_layout)
-            self._sync_region_base_group(source_region)
-            self._sync_region_base_group(target_region)
             return False
 
-        self._emit_region_changed(source_region)
+        # Preserve the region layout objects consumed by Python callers.
+        source_layout.root, source_layout.items = source_candidate.root, source_candidate.items
+        target_layout.root, target_layout.items = target_candidate.root, target_candidate.items
+        self._emit_region_changed(source_region, notify=False)
         self._emit_region_changed(target_region)
         return True
 
@@ -1718,7 +1766,8 @@ class WorkbenchModel(QObject):
             group = layout._find_group(group_id)
         except ValueError:
             return False
-        if item_id not in group.items or target_id not in group.items:
+        visible = self._visible_tabs(group)
+        if item_id not in visible or target_id not in visible:
             return False
         source_index = group.items.index(item_id)
         target_index = group.items.index(target_id)
@@ -1728,7 +1777,10 @@ class WorkbenchModel(QObject):
         insertion_index = max(0, min(insertion_index, len(group.items) - 1))
         if source_index == insertion_index:
             return True
-        layout.move_item(item_id, group_id, insertion_index)
+        try:
+            layout.move_item(item_id, group_id, insertion_index)
+        except ValueError:
+            return False
         self._emit_region_changed(region)
         return True
 
@@ -1763,7 +1815,7 @@ class WorkbenchModel(QObject):
             target_height,
         )
 
-    def _emit_region_changed(self, region: str) -> None:
+    def _emit_region_changed(self, region: str, *, notify: bool = True) -> None:
         if region == "editor" and self._maximized_editor_group_id:
             try:
                 self._layouts[region]._find_group(self._maximized_editor_group_id)
@@ -1784,10 +1836,12 @@ class WorkbenchModel(QObject):
         }
         self._normalize_visible_selection(self._layouts[region])
         self._sync_region_base_group(region)
-        self._tab_models[region].refresh()
+        self._tab_models[region].set_layout(self._layouts[region], self._group_ids[region])
         for signal in signals[region]:
             signal.emit()
         tree_signals[region].emit()
+        if notify:
+            self.layoutChanged.emit()
 
     def _normalize_visible_selection(self, layout: DockLayout) -> None:
         def visit(node) -> None:
@@ -1822,8 +1876,6 @@ class WorkbenchModel(QObject):
         group_id = first_group(layout.root)
         if group_id is not None:
             self._group_ids[region] = group_id
-            if hasattr(self, "_tab_models"):
-                self._tab_models[region].set_group_id(group_id)
 
     def _region_group_drop_fits(
         self,
@@ -1853,31 +1905,20 @@ class WorkbenchModel(QObject):
             default=0,
         )
         item_width = max(120.0, item.min_width)
-        if orientation:
-            if not existing_ids:
-                return False
-            if orientation == "horizontal":
-                minimum_width = existing_width + item_width
-                minimum_height = max(existing_height, item.min_height) + TAB_STRIP_HEIGHT
-            else:
-                minimum_width = max(existing_width, item_width)
-                minimum_height = existing_height + item.min_height + 2 * TAB_STRIP_HEIGHT
-        else:
-            minimum_width = max(existing_width, item_width)
-            minimum_height = max(existing_height, item.min_height) + TAB_STRIP_HEIGHT
-        return self._fits_dimensions(minimum_width, minimum_height, target_width, target_height)
-
-    @staticmethod
-    def _fits_dimensions(minimum_width: float, minimum_height: float, width: float, height: float) -> bool:
-        def fits(minimum: float, available: float) -> bool:
-            if isinstance(available, bool) or not isinstance(available, (int, float)) or not math.isfinite(available):
-                return False
-            return available == 0 or (available > 0 and minimum <= available + 1e-7)
-
-        return fits(minimum_width, width) and fits(minimum_height, height)
+        if orientation and not existing_ids:
+            return False
+        minimum = dock_minimum(
+            (existing_width, existing_height + TAB_STRIP_HEIGHT),
+            (item_width, item.min_height + TAB_STRIP_HEIGHT),
+            orientation,
+        )
+        return fits_dock_extent(minimum, target_width, target_height)
 
     @Slot(str, bool)
     def setRegionVisible(self, region: str, visible: bool) -> None:
+        self._set_region_visible(region, visible, notify=True)
+
+    def _set_region_visible(self, region: str, visible: bool, *, notify: bool) -> None:
         if (
             region not in self._visible
             or not self._region_enabled(region)
@@ -1894,6 +1935,8 @@ class WorkbenchModel(QObject):
             "panel": self.panelVisibleChanged,
         }
         signals[region].emit()
+        if notify:
+            self.layoutChanged.emit()
 
     @Slot(str)
     def setSidebarPosition(self, position: str) -> None:
@@ -1908,6 +1951,7 @@ class WorkbenchModel(QObject):
         self._refresh_workbench_layout()
         self.sidebarPositionChanged.emit()
         self.outerLayoutChanged.emit()
+        self.layoutChanged.emit()
 
     @Slot(str, float)
     def setRegionSize(self, region: str, size: float) -> None:
@@ -1934,6 +1978,7 @@ class WorkbenchModel(QObject):
         if changed:
             self._refresh_workbench_layout()
             self.outerLayoutChanged.emit()
+            self.layoutChanged.emit()
 
     @Slot(str)
     def setPanelPosition(self, position: str) -> None:
@@ -1953,6 +1998,7 @@ class WorkbenchModel(QObject):
         self._refresh_workbench_layout()
         self.panelPositionChanged.emit()
         self.outerLayoutChanged.emit()
+        self.layoutChanged.emit()
 
     @Slot(str)
     def setPanelAlignment(self, alignment: str) -> None:
@@ -1964,6 +2010,7 @@ class WorkbenchModel(QObject):
             return
         self._panel_alignment = alignment
         self.panelAlignmentChanged.emit()
+        self.layoutChanged.emit()
 
     @Slot(bool)
     def setPanelMaximized(self, maximized: bool) -> None:
@@ -1974,6 +2021,7 @@ class WorkbenchModel(QObject):
             return
         self._panel_maximized = maximized
         self.panelMaximizedChanged.emit()
+        self.layoutChanged.emit()
 
     @Slot(bool)
     def setCenteredEditorLayout(self, enabled: bool) -> None:
@@ -2044,6 +2092,7 @@ class WorkbenchModel(QObject):
         if changed:
             self._refresh_workbench_layout()
             self.outerLayoutChanged.emit()
+            self.layoutChanged.emit()
 
     @Slot(str)
     def toggleRegion(self, region: str) -> None:
@@ -2102,6 +2151,8 @@ class WorkbenchModel(QObject):
             sizes = data["sizes"]
             expected_regions = set(self._layouts)
             version = data.get("version")
+            if type(version) is not int:
+                return False
             source_version = version
             migrate_layout_tree = False
             migrate_hidden_items = False
@@ -2259,23 +2310,8 @@ class WorkbenchModel(QObject):
                 hidden_items = set(raw_hidden_items)
             for layout in layouts.values():
                 layout.validate()
-            if sidebar_width < max(
-                120,
-                self._region_minimum_size("sidebar", layouts["sidebar"], hidden_items)[0],
-            ):
-                return False
-            if secondary_width < max(
-                120,
-                self._region_minimum_size("secondary", layouts["secondary"], hidden_items)[0],
-            ):
-                return False
-            panel_minimum_width, panel_minimum_height = self._region_minimum_size(
-                "panel", layouts["panel"], hidden_items
-            )
-            if panel_position in ("top", "bottom") and panel_height < max(100, panel_minimum_height):
-                return False
-            if panel_position in ("left", "right") and panel_width < max(120, panel_minimum_width):
-                return False
+            # Saved extents are preferences. SplitView clamps the applied size
+            # to current content minima without discarding those preferences.
             if migrate_layout_tree:
                 workbench_layout = WorkbenchLayout.from_preferences(
                     layouts,
@@ -2290,7 +2326,7 @@ class WorkbenchModel(QObject):
                 workbench_layout = WorkbenchLayout.from_dict(layouts, data["layout_tree"])
                 if not workbench_layout.matches_preferences(sidebar_position, panel_position):
                     return False
-        except (KeyError, TypeError, ValueError, OverflowError):
+        except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
             return False
 
         effective_sidebar_position = sidebar_position
@@ -2311,16 +2347,12 @@ class WorkbenchModel(QObject):
         self._layouts = layouts
         self._workbench_layout = workbench_layout
         self._floating_groups = floating_groups
-        self.floatingGroupsChanged.emit()
-        if self._maximized_editor_group_id:
-            self._maximized_editor_group_id = ""
-            self.maximizedEditorGroupChanged.emit()
+        was_maximized = bool(self._maximized_editor_group_id)
+        self._maximized_editor_group_id = ""
         self._hidden_items.clear()
         self._hidden_items.update(hidden_items)
         for layout in layouts.values():
             self._normalize_visible_selection(layout)
-        for region, layout in layouts.items():
-            self._tab_models[region].set_layout(layout)
         for region in layouts:
             self._sync_region_base_group(region)
         self._visible = dict(visibility)
@@ -2332,6 +2364,11 @@ class WorkbenchModel(QObject):
         self._secondary_width = float(secondary_width)
         self._panel_height = float(panel_height)
         self._panel_width = float(panel_width)
+        for region, layout in layouts.items():
+            self._tab_models[region].set_layout(layout, self._group_ids[region])
+        self.floatingGroupsChanged.emit()
+        if was_maximized:
+            self.maximizedEditorGroupChanged.emit()
         self.sidebarTabsChanged.emit()
         self.secondaryTabsChanged.emit()
         self.editorTabsChanged.emit()
@@ -2356,6 +2393,7 @@ class WorkbenchModel(QObject):
         self.activeEditorTitleChanged.emit()
         self.activePanelTitleChanged.emit()
         self.hiddenViewsChanged.emit()
+        self.layoutChanged.emit()
         return True
 
     @staticmethod

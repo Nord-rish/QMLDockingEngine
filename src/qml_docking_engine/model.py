@@ -30,6 +30,31 @@ def _new_id() -> str:
     return str(uuid.uuid4())
 
 
+def dock_minimum(
+    existing: Tuple[float, float], incoming: Tuple[float, float], orientation: str, splitter: float = 0,
+) -> Tuple[float, float]:
+    """Combine two pane minima for a tab merge or an adjacent split."""
+    width, height = existing
+    other_width, other_height = incoming
+    if orientation == "horizontal":
+        return width + splitter + other_width, max(height, other_height)
+    if orientation == "vertical":
+        return max(width, other_width), height + splitter + other_height
+    return max(width, other_width), max(height, other_height)
+
+
+def fits_dock_extent(minimum: Tuple[float, float], width: float, height: float) -> bool:
+    """Zero indicates an unspecified dimension for programmatic commands."""
+    try:
+        return all(
+            type(available) in (int, float) and math.isfinite(available)
+            and (available == 0 or (available > 0 and available + 1e-7 >= required))
+            for required, available in zip(minimum, (width, height))
+        )
+    except OverflowError:
+        return False
+
+
 @dataclass
 class DockItem:
     """A dockable view/editor, identified independently of its title/location."""
@@ -57,7 +82,11 @@ class DockItem:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise LayoutError("{} must be a finite non-negative number".format(name))
-            if not math.isfinite(value) or value < 0:
+            try:
+                valid = math.isfinite(value) and value >= 0
+            except OverflowError:
+                valid = False
+            if not valid:
                 raise LayoutError("{} must be a finite non-negative number".format(name))
         if not isinstance(self.metadata, dict):
             raise LayoutError("dock item metadata must be an object")
@@ -97,6 +126,13 @@ class DockItem:
         if not self.supports_split and self.split_mode != "none":
             raise LayoutError("split mode requires split-capable item")
 
+    def validate_payload(self) -> None:
+        """Check arbitrary host data before it enters a serializable layout."""
+        try:
+            json.dumps((self.metadata, self.actions), allow_nan=False, sort_keys=True)
+        except (TypeError, ValueError, RecursionError) as error:
+            raise LayoutError("item metadata and actions must be JSON-serializable") from error
+
 
 @dataclass
 class GroupNode:
@@ -128,10 +164,13 @@ class DockLayout:
         self.root: LayoutNode = root if root is not None else GroupNode(id="main")
         self.items: Dict[str, DockItem] = dict(items or {})
         self.validate()
+        for item in self.items.values():
+            item.validate_payload()
 
     def add_item(self, item: DockItem, group_id: str, index: Optional[int] = None) -> None:
         """Register and place a new item in a group's tab sequence."""
         item.__post_init__()
+        item.validate_payload()
         if item.id in self.items:
             raise LayoutError("duplicate dock item id: {}".format(item.id))
         if self._find_node(item.id) is not None:
@@ -266,8 +305,11 @@ class DockLayout:
         """
         if type(before) is not bool:
             raise LayoutError("split ordering flag must be a boolean")
+        source = self._find_item_group(item_id)
+        target = self._find_group(target_group_id)
+        if source is target:
+            return self.split_group(target_group_id, item_id, new_group_id, orientation, before)
         previous_root = copy.deepcopy(self.root)
-        previous_items = copy.deepcopy(self.items)
         try:
             self.move_item(item_id, target_group_id)
             return self.split_group(
@@ -277,9 +319,8 @@ class DockLayout:
                 orientation=orientation,
                 before=before,
             )
-        except Exception:
+        except LayoutError:
             self.root = previous_root
-            self.items = previous_items
             raise
 
     def merge_groups(self, source_group_id: str, target_group_id: str, index: Optional[int] = None) -> None:
@@ -408,17 +449,26 @@ class DockLayout:
             raise LayoutError("size count must match split child count")
         if any(isinstance(size, bool) or not isinstance(size, (int, float)) for size in sizes):
             raise LayoutError("split sizes must be finite positive numbers")
-        values = [float(size) for size in sizes]
+        try:
+            values = [float(size) for size in sizes]
+        except OverflowError as error:
+            raise LayoutError("split sizes must be finite positive numbers") from error
         if any(not math.isfinite(size) or size <= 0 for size in values):
             raise LayoutError("split sizes must be finite positive numbers")
         largest = max(values)
         scaled = [size / largest for size in values]
         total = sum(scaled)
         normalized = [size / total for size in scaled]
+        if any(size <= 0 for size in normalized):
+            raise LayoutError("split size ratios must be positive")
         if extent is not None:
             if isinstance(extent, bool) or not isinstance(extent, (int, float)):
                 raise LayoutError("extent must be a finite positive number")
-            if not math.isfinite(extent) or extent <= 0:
+            try:
+                valid_extent = math.isfinite(extent) and extent > 0
+            except OverflowError:
+                valid_extent = False
+            if not valid_extent:
                 raise LayoutError("extent must be a finite positive number")
             minimums = [self._minimum(child, split.orientation)[0] for child in split.children]
             if sum(minimums) > extent + 1e-9:
@@ -553,7 +603,7 @@ class DockLayout:
                     icon=raw.get("icon", ""),
                     content=raw.get("content", ""),
                     close_behavior=raw.get("close_behavior", "close"),
-                    allowed_targets=list(raw.get("allowed_targets", DOCK_TARGETS)),
+                    allowed_targets=raw.get("allowed_targets", list(DOCK_TARGETS)),
                     actions=copy.deepcopy(raw.get("actions", [])),
                     supports_split=raw.get("supports_split", False),
                     split_mode=raw.get("split_mode", "none"),
@@ -562,7 +612,7 @@ class DockLayout:
             return cls(root, items)
         except LayoutError:
             raise
-        except (KeyError, TypeError, ValueError, OverflowError) as error:
+        except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as error:
             raise LayoutFormatError("malformed layout data: {}".format(error)) from error
 
     @classmethod
@@ -571,7 +621,7 @@ class DockLayout:
             return cls.from_dict(json.loads(serialized))
         except LayoutError:
             raise
-        except (TypeError, ValueError) as error:
+        except (TypeError, ValueError, RecursionError) as error:
             raise LayoutFormatError("invalid layout JSON: {}".format(error)) from error
 
     @classmethod

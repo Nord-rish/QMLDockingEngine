@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Controls
 import QtQuick.Layouts
 
@@ -28,16 +29,85 @@ Item {
     required property var groupTargets
     property real maximumTabWidth: region === "editor" ? 220 : 120
     property Item focusItem: tabButton
+    property var appearance: null
+    property Item tabStripArea: null
+    property bool iconOnly: false
+    property bool showSelection: selected
+    property bool activeGroup: true
+    property bool focusTracked: false
+    readonly property bool themed: !!appearance
+    readonly property bool hot: hover.hovered || tabButton.visualFocus
+    readonly property bool sidebarTab: region === "sidebar"
+    readonly property bool hasLabelIcon: icon !== "" && region !== "panel"
+    readonly property real labelInset: region === "panel" ? 10 : metrics.tabButtonHorizontalPadding
+    readonly property real actionWidth: region === "editor" && closeBehavior !== "none" ? metrics.tabActionButtonWidth : 0
+    readonly property real fittedWidth: region === "panel" ? Math.ceil(labelMetrics.advanceWidth) + 20
+                      : Math.max(120, Math.ceil(labelMetrics.advanceWidth) + labelInset + (hasLabelIcon ? 22 : 0) +
+                                 (actionWidth || 10))
+    signal tabSelected()
 
     implicitWidth: Math.min(tabLayout.implicitWidth, maximumTabWidth)
     implicitHeight: tabLayout.implicitHeight
-    opacity: dragState.active && dragState.sourceItemId === itemId ? 0.65 : 1
-    Component.onCompleted: dragState.registerTab(root)
-    Component.onDestruction: dragState.unregisterTab(root)
+    opacity: dragState && dragState.active && dragState.sourceItemId === itemId ? 0.65 : 1
+    Component.onCompleted: if (dragState) dragState.registerTab(root)
+    Component.onDestruction: if (dragState) dragState.unregisterTab(root)
+
+    TextMetrics {
+        id: labelMetrics
+        text: root.title
+        font: tabButton.font
+    }
+
+    HoverHandler { id: hover }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: root.themed && !root.iconOnly
+        color: !root.themed ? "transparent" : root.sidebarTab
+               ? root.selected ? root.appearance.listSelection : root.hot ? root.appearance.hover : "transparent"
+               : root.region === "panel" ? "transparent"
+               : root.selected ? root.appearance.activeBackground : root.hot ? root.appearance.tabHover : root.appearance.background
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 1
+            visible: root.region === "editor" && root.selected
+            color: !root.themed ? "transparent" : root.activeGroup ? root.appearance.accent : root.appearance.border
+        }
+        Rectangle {
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 1
+            visible: root.region === "editor"
+            color: root.themed ? root.appearance.border : "transparent"
+        }
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            visible: root.region === "editor"
+            color: !root.themed ? "transparent" : root.selected ? root.appearance.activeBackground : root.appearance.border
+        }
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 10
+            anchors.rightMargin: 10
+            anchors.bottom: parent.bottom
+            height: 1
+            visible: root.selected && root.region === "panel"
+            color: root.themed ? root.appearance.accent : "transparent"
+        }
+    }
 
     DragHandler {
         id: dragHandler
         target: null
+        enabled: !!root.dragState
         acceptedDevices: PointerDevice.Mouse
         acceptedButtons: Qt.LeftButton
         cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
@@ -107,8 +177,8 @@ Item {
                     targetEditorGroup.dockGroupId,
                     targetOrientation,
                     targetBefore,
-                    targetEditorGroup.dockDropWidth,
-                    targetEditorGroup.height
+                    dragState.dropWidth(targetEditorGroup, targetOrientation),
+                    dragState.dropHeight(targetEditorGroup, targetOrientation)
                 )
                 dragState.finishDrop(
                     accepted,
@@ -150,23 +220,10 @@ Item {
                     const insertionIndex = tabTarget.index + (after ? 1 : 0)
                     const dragState = root.dragState
                     dragState.active = false
-                    const accepted = root.region === tabTarget.region
-                        ? workbench.moveRegionItemToGroup(
-                            root.region,
-                            root.groupId,
-                            root.itemId,
-                            tabTarget.groupId,
-                            insertionIndex
-                        )
-                        : workbench.dockItemToGroupAt(
-                            root.region,
-                            root.itemId,
-                            tabTarget.region,
-                            tabTarget.groupId,
-                            insertionIndex,
-                            targetGroup.dockDropWidth,
-                            targetGroup.height
-                        )
+                    const accepted = workbench.dockItemToGroupAt(
+                        root.region, root.itemId, tabTarget.region, tabTarget.groupId,
+                        insertionIndex, dragState.dropWidth(targetGroup, ""), dragState.dropHeight(targetGroup, "")
+                    )
                     dragState.finishDrop(
                         accepted,
                         targetGroup.dockGroupLocked
@@ -183,25 +240,18 @@ Item {
                     )) {
                 const dragState = root.dragState
                 dragState.active = false
-                const accepted = root.region === targetEditorGroup.dockRegion
-                    ? root.groupId === targetEditorGroup.dockGroupId
-                      ? workbench.moveRegionGroupItemToEnd(
-                            root.region, root.groupId, root.itemId
-                        )
-                      : workbench.moveRegionItemToGroup(
-                            root.region,
-                            root.groupId,
-                            root.itemId,
-                            targetEditorGroup.dockGroupId
-                        )
+                const sameGroup = root.region === targetEditorGroup.dockRegion &&
+                                  root.groupId === targetEditorGroup.dockGroupId
+                const accepted = sameGroup
+                    ? workbench.moveRegionGroupItemToEnd(root.region, root.groupId, root.itemId)
                     : workbench.dockItemToGroupAt(
                         root.region,
                         root.itemId,
                         targetEditorGroup.dockRegion,
                         targetEditorGroup.dockGroupId,
                         -1,
-                        targetEditorGroup.dockDropWidth,
-                        targetEditorGroup.height
+                        dragState.dropWidth(targetEditorGroup, ""),
+                        dragState.dropHeight(targetEditorGroup, "")
                     )
                 dragState.finishDrop(
                     accepted,
@@ -222,8 +272,8 @@ Item {
                     targetEditorGroup.dockGroupId,
                     "",
                     false,
-                    targetEditorGroup.dockDropWidth,
-                    targetEditorGroup.height
+                    dragState.dropWidth(targetEditorGroup, ""),
+                    dragState.dropHeight(targetEditorGroup, "")
                 )
                 dragState.finishDrop(
                     accepted,
@@ -267,6 +317,12 @@ Item {
 
     Menu {
         id: tabMenu
+
+        MenuItem {
+            visible: root.themed && root.region === "editor"
+            text: root.pinned ? qsTr("Unpin Tab") : qsTr("Pin Tab")
+            onTriggered: workbench.setItemPinned(root.region, root.groupId, root.itemId, !root.pinned)
+        }
 
         MenuItem {
             objectName: "close-other-tabs-" + root.region + "-" + root.itemId
@@ -404,26 +460,62 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        Button {
+        Basic.Button {
             id: tabButton
             Layout.fillWidth: true
-            Layout.preferredHeight: root.metrics.tabButtonHeight
-            leftPadding: root.metrics.tabButtonHorizontalPadding
-            rightPadding: root.metrics.tabButtonHorizontalPadding
-            text: root.icon ? root.icon + " " + root.title : root.title
-            font.pixelSize: root.metrics.tabButtonFontSize
-            contentItem: Label {
-                text: tabButton.text
-                font: tabButton.font
-                color: tabButton.palette.buttonText
-                elide: Text.ElideRight
-                verticalAlignment: Text.AlignVCenter
+            Layout.preferredHeight: root.iconOnly ? root.height : root.themed && !root.sidebarTab
+                                    ? root.appearance.stripHeight(root.region) : root.metrics.tabButtonHeight
+            leftPadding: root.iconOnly ? 0 : root.themed ? root.labelInset : root.metrics.tabButtonHorizontalPadding
+            rightPadding: root.iconOnly ? 0 : root.themed ? (root.actionWidth ? 0 : 10) : root.metrics.tabButtonHorizontalPadding
+            text: root.iconOnly ? "" : root.themed ? root.title
+                  : root.icon ? root.icon + "  " + root.title : root.title
+            font.pixelSize: root.themed && root.region === "panel" ? 11 : root.metrics.tabButtonFontSize
+            ToolTip.text: root.title
+            ToolTip.visible: root.iconOnly && hovered
+            ToolTip.delay: 500
+            background: Rectangle {
+                implicitHeight: root.themed ? (root.sidebarTab ? 24 : 32) : 24
+                implicitWidth: 30
+                radius: root.themed ? 0 : 3
+                color: root.themed ? "transparent" : tabButton.down ? tabButton.palette.mid
+                       : tabButton.checked || tabButton.hovered ? tabButton.palette.midlight : tabButton.palette.button
+                border.width: tabButton.visualFocus ? 1 : 0
+                border.color: root.themed ? root.appearance.accent : tabButton.palette.highlight
+            }
+            contentItem: Item {
+                implicitHeight: tabLabel.implicitHeight
+                implicitWidth: tabLabel.implicitWidth + (fileIcon.visible ? 22 : 0)
+                Label {
+                    id: fileIcon
+                    visible: root.themed && !root.iconOnly && root.hasLabelIcon
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16
+                    text: visible ? root.icon : ""
+                    font.pixelSize: 16
+                    color: root.title.endsWith(".json") ? "#e8ab53" : "#519aba"
+                    horizontalAlignment: Text.AlignHCenter
+                }
+                Label {
+                    id: tabLabel
+                    anchors.fill: parent
+                    anchors.leftMargin: fileIcon.visible ? 22 : 0
+                    text: tabButton.text
+                    font: tabButton.font
+                    color: !root.themed ? tabButton.palette.buttonText
+                           : root.selected && root.region === "editor" && root.activeGroup ? root.appearance.activeForeground
+                           : root.selected || root.sidebarTab ? root.appearance.foreground : root.appearance.inactiveForeground
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                }
             }
             checkable: true
-            checked: root.selected
+            checked: root.showSelection
+            onActiveFocusChanged: if (activeFocus && root.focusTracked && root.dragState)
+                root.dragState.noteTabFocus(root.region, root.groupId, root.itemId)
             Accessible.role: Accessible.PageTab
             Accessible.checkable: true
-            Accessible.checked: root.selected
+            Accessible.checked: root.showSelection
             Accessible.name: root.title
             Accessible.description: root.region + " tab" +
                                     (root.groupLocked ? ", locked group" : "") +
@@ -492,6 +584,7 @@ Item {
                             const candidate = root.dragState.tabTargets[i]
                             if (candidate && candidate.region === root.region && candidate.groupId === root.groupId && candidate.index === nextIndex) {
                                 workbench.selectRegionGroupItem(root.region, root.groupId, candidate.itemId)
+                                candidate.tabSelected()
                                 root.dragState.focusTab(root.region, root.groupId, candidate.itemId)
                                 break
                             }
@@ -500,12 +593,18 @@ Item {
                     event.accepted = true
                 }
             }
-            onClicked: workbench.selectRegionGroupItem(root.region, root.groupId, root.itemId)
+            onClicked: {
+                if (workbench.selectRegionGroupItem(root.region, root.groupId, root.itemId)) {
+                    if (root.themed && root.region === "editor")
+                        root.dragState.noteEditorGroup(root.groupId)
+                    root.tabSelected()
+                }
+            }
         }
 
         ToolButton {
             objectName: "pin-tab-" + root.region + "-" + root.itemId
-            visible: root.region === "editor"
+            visible: root.region === "editor" && !root.themed
             Layout.preferredWidth: root.metrics.tabActionButtonWidth
             Layout.preferredHeight: root.metrics.tabActionButtonHeight
             checkable: true
@@ -519,7 +618,7 @@ Item {
 
         ToolButton {
             objectName: "move-tab-left-" + root.region + "-" + root.itemId
-            visible: root.region === "editor"
+            visible: root.region === "editor" && !root.themed
             Layout.preferredWidth: root.metrics.tabActionButtonWidth
             Layout.preferredHeight: root.metrics.tabActionButtonHeight
             text: "‹"
@@ -532,7 +631,7 @@ Item {
 
         ToolButton {
             objectName: "move-tab-right-" + root.region + "-" + root.itemId
-            visible: root.region === "editor"
+            visible: root.region === "editor" && !root.themed
             Layout.preferredWidth: root.metrics.tabActionButtonWidth
             Layout.preferredHeight: root.metrics.tabActionButtonHeight
             text: "›"
@@ -543,13 +642,23 @@ Item {
             onClicked: workbench.moveRegionGroupItem(root.region, root.groupId, root.itemId, root.index + 1)
         }
 
-        ToolButton {
+        Basic.ToolButton {
+            id: closeButton
             objectName: "close-tab-" + root.region + "-" + root.itemId
             Layout.preferredWidth: root.metrics.tabActionButtonWidth
             Layout.preferredHeight: root.metrics.tabActionButtonHeight
-            text: "×"
+            Layout.alignment: Qt.AlignVCenter
+            opacity: !root.themed || root.selected || root.hot || visualFocus ? 1 : 0
+            text: root.themed && root.pinned && !hovered ? "◆" : "×"
+            background: Rectangle {
+                implicitWidth: 22
+                implicitHeight: 22
+                radius: 4
+                color: closeButton.hovered || closeButton.visualFocus
+                       ? (root.themed ? root.appearance.hover : closeButton.palette.midlight) : "transparent"
+            }
             enabled: root.closable
-            visible: root.closeBehavior !== "none"
+            visible: root.closeBehavior !== "none" && !root.iconOnly && (!root.themed || root.region !== "panel")
             Accessible.name: (root.closeBehavior === "hide" ? "Hide " : "Close ") + root.title
             ToolTip.visible: hovered
             ToolTip.text: root.closeBehavior === "hide"

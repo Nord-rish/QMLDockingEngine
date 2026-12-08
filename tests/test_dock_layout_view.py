@@ -27,13 +27,73 @@ from qml_docking_engine import DockItem, DockLayout, DockLayoutAdapter
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-EXAMPLE_QML = ROOT / "examples" / "MinimalWindow.qml"
+EXAMPLE_QML = SRC / "qml_docking_engine" / "MinimalWindow.qml"
 
 
 class DockLayoutViewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
+
+    def test_edge_drop_rejects_small_target_and_escape_cancels_valid_drag(self):
+        layout = DockLayout()
+        for item_id in ("a", "b"):
+            layout.add_item(DockItem(item_id, item_id, min_width=250, min_height=120), "main")
+        adapter = DockLayoutAdapter(layout)
+        engine = QQmlApplicationEngine()
+        engine.addImportPath(str(SRC))
+        engine.rootContext().setContextProperty("dockAdapter", adapter)
+        engine.loadData(b"""
+            import QtQuick
+            import qml_docking_engine 1.0
+            Window {
+                visible: true; width: 420; height: 350
+                DockLayoutView { anchors.fill: parent; adapter: dockAdapter }
+            }
+        """)
+        self.assertTrue(engine.rootObjects())
+        window = engine.rootObjects()[0]
+        window.requestActivate()
+        QTest.qWait(35)
+
+        def find(parent, name):
+            for child in parent.childItems():
+                if child.objectName() == name:
+                    return child
+                found = find(child, name)
+                if found is not None:
+                    return found
+            return None
+
+        view = find(window.contentItem(), "dock-layout-view")
+        rejections = []
+        view.dropRejected.connect(rejections.append)
+        snapshot = layout.to_json()
+        try:
+            for wide in (False, True):
+                if wide:
+                    window.setWidth(610)
+                    QTest.qWait(30)
+                source = find(view, "dock-tab-main-a")
+                target = find(view, "dock-group-content-main")
+                start = source.mapToScene(QPointF(source.width() / 2, source.height() / 2))
+                end = target.mapToScene(QPointF(6, target.height() / 2))
+                QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start.toPoint())
+                QCoreApplication.sendEvent(window, QMouseEvent(
+                    QEvent.MouseMove, end, end, end, Qt.NoButton, Qt.LeftButton, Qt.NoModifier,
+                ))
+                QTest.qWait(30)
+                self.assertEqual(find(view, "dock-drop-preview-main").isVisible(), wide)
+                if wide:
+                    QTest.keyClick(window, Qt.Key_Escape)
+                    self.assertFalse(view.property("tabDragging"))
+                QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
+                self.assertEqual(layout.to_json(), snapshot)
+            self.assertEqual(len(rejections), 1)
+        finally:
+            window.close()
+            engine.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_example_loads_packaged_view_and_custom_content(self):
         layout = DockLayout()

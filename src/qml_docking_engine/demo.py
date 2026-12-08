@@ -111,3 +111,56 @@ def create_demo_workbench(
     if not workbench.setResetLayoutSnapshot(snapshot):
         raise ValueError("could not configure the demo reset snapshot")
     return workbench
+
+
+def create_editor_example() -> WorkbenchModel:
+    """Populate the editor example with host-owned sample views and documents."""
+    workbench = WorkbenchModel(features=WorkbenchFeatures.all_enabled())
+    panes = {
+        "sidebar": [
+            ("explorer", "Explorer", "▤", "project-tree", ""),
+            ("outline", "Outline", "≡", "outline", "DOCKING DEMO\n  Nested groups\n  Dock targets\n  Floating windows"),
+        ],
+        "editor": [
+            (
+                "readme", "README.md", "ⓘ", "document",
+                "# QMLDockingEngine\n\n"
+                "A Qt Quick docking example.\n\n"
+                "## Try the layout\n\n"
+                "- Drag a tab to another group or an editor edge.\n"
+                "- Use the tab menu to pin a tab, lock a group, or maximize it.\n"
+                "- Drag empty space in a tab strip to move its group.\n\n"
+                "This draft belongs to the example host.",
+            ),
+            (
+                "layout", "layout.json", "{}", "document",
+                json.dumps({
+                    "layout": "editor-workbench",
+                    "regions": ["sidebar", "editor", "panel"],
+                    "floatingGroups": True,
+                }, indent=2),
+            ),
+        ],
+        "panel": [
+            ("problems", "PROBLEMS", "", "panel", "No issues in this sample layout."),
+            ("output", "OUTPUT", "", "output", "[docking] Workbench ready.\n[docking] Drag a tab here to dock it in the panel."),
+        ],
+        "secondary": [
+            ("details", "Details", "", "outline", "SECONDARY SIDEBAR\n  Drop a tab here to move it."),
+        ],
+    }
+    for region, items in panes.items():
+        for item_id, title, icon, kind, content in items:
+            descriptor = {
+                "id": item_id, "title": title, "icon": icon, "content": content,
+                "metadata": {"demoKind": kind}, "min_width": 160, "min_height": 72,
+                "supports_split": region == "editor",
+            }
+            if not workbench.addDockItemFromJson(region, "main", json.dumps(descriptor)):
+                raise ValueError("could not add editor example item {!r}".format(item_id))
+        workbench.selectRegionGroupItem(region, "main", items[0][0])
+    workbench.setRegionSize("sidebar", 245)
+    workbench.setPanelExtent("height", 190)
+    workbench.setPanelAlignment("justify")
+    workbench.setResetLayoutSnapshot(workbench.serializeLayout())
+    return workbench

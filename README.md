@@ -1,195 +1,112 @@
 # QMLDockingEngine
 
-QMLDockingEngine is an AI-developed docking library and optional workbench shell
-built with Python, PySide6, and Qt Quick/QML. Its purpose is reusable layout,
-docking, and panel-tab behavior—not a code editor, Explorer, Search, Source
-Control, terminal, extension host, or the rest of the VS Code product. Dock
-contents are supplied by the embedding host.
+QMLDockingEngine is a Python/PySide6 library for embedding dockable Qt Quick
+panes. Start with **`DockLayout` + `DockLayoutAdapter` + `DockLayoutView`**:
+they give your application a recursive split-and-tab layout inside an ordinary
+QML `Item`. Your application supplies the contents, window chrome, and storage.
 
-The engine keeps layout state in a UI-independent Python model. The QML layer
-currently provides:
+For an editor-centered UI, the optional **`WorkbenchModel` + `DockingSurface`**
+layer adds configurable sidebars and a panel around the editor area. It also
+adds cross-region docking, workbench keyboard commands, panel placement and
+maximization, hidden and pinned tabs, and floating tab groups. The editor
+example supplies its own editable text content; the engine does not implement a
+code editor or project tools.
 
-- `DockLayoutView.qml`, an editor-independent embeddable split/tab view backed by
-  `DockLayoutAdapter`; hosts can supply their own content delegate and window
-  composition.
-- Independently configurable center editor, left, right, and panel regions, plus
-  generic dock-item containers. Outer regions require the center editor; all
-  feature flags are off by default, while the explicit demo factory opts into
-  the full layout and seeds placeholder items.
-- `DockingSurface.qml`, an embeddable workbench UI surface that accepts a
-  `WorkbenchModel`, `DockingPresentation`, and optional host content delegate;
-  `DemoWindow.qml` provides the standalone demo chrome.
-- Nested horizontal and vertical splits, resizable panes, per-item minimum
-  sizes, and four-way edge docking in each dock region.
-- Tab selection, close, pinned tabs, pointer and keyboard reordering,
-  cross-region moves, and minimum-size validation for drops.
-- Keyboard region focus and docking commands, including the Ctrl+Alt+Shift+G
-  destination-group picker (use the arrow keys and Enter), Escape-to-cancel, and
-  visible feedback when a drop is rejected.
-- Tab/Shift+Tab traverse tab controls and group content; Ctrl+W closes the
-  focused tab, and Alt+Arrow reorders it while preserving focus.
-- Optional Centered Editor mode constrains editor-group content width without
-  changing dock ownership or saved split dimensions; it is off by default.
-- Host-configurable regular/compact presentation metrics and reduced-motion
-  preference, separate from persisted docking layout state.
-- Versioned, JSON-serializable layout snapshots; the embedding host chooses
-  whether and where to store them.
+## Install and try both examples
 
-This project’s Python/QML implementation was generated with AI coding tools.
-It is a separate implementation: **VS Code source code is not vendored or
-copied into this repository**. VS Code is the behavioral and architectural
-reference used to define docking parity. The relevant upstream MIT-licensed
-source areas are linked below and mapped to features in
-[`DOCKING_PARITY.md`](DOCKING_PARITY.md).
+Python 3.9+ and PySide6 6.8+ are required. From the repository root:
 
-## VS Code source references
-
-The repository reference is [microsoft/vscode](https://github.com/microsoft/vscode).
-Its first-party source is licensed under the
-[MIT License](https://github.com/microsoft/vscode/blob/main/LICENSE.txt); the
-repository also carries [third-party notices](https://github.com/microsoft/vscode/blob/main/ThirdPartyNotices.txt).
-This project references first-party layout/workbench files, including:
-
-- [`grid.ts`](https://github.com/microsoft/vscode/blob/main/src/vs/base/browser/ui/grid/grid.ts)
-  and [`gridview.ts`](https://github.com/microsoft/vscode/blob/main/src/vs/base/browser/ui/grid/gridview.ts)
-  — nested grid operations and view layout.
-- [`splitview.ts`](https://github.com/microsoft/vscode/blob/main/src/vs/base/browser/ui/splitview/splitview.ts)
-  — split sizing, minimum dimensions, and sash behavior.
-- [`editorPart.ts`](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/browser/parts/editor/editorPart.ts)
-  — editor-area and editor-group composition.
-- [`panelPart.ts`](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/browser/parts/panel/panelPart.ts)
-  and [`sidebarPart.ts`](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts)
-  — panel and sidebar regions.
-
-These links are references to upstream code, not a claim that the linked files
-are included here. The MIT license in [`LICENSE`](LICENSE) applies to this
-repository’s own code and documentation; it does not relicense upstream VS Code
-material.
-
-## Install and run
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install .
-qml-docking-engine
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+.\.venv\Scripts\qml-docking-engine.exe             # Minimal dock layout
+.\.venv\Scripts\qml-docking-engine.exe --workbench # Editor workbench
 ```
 
-You can also run from the source checkout with `python -m qml_docking_engine`.
-The legacy `python main.py` entry point is kept for convenience.
+On macOS or Linux:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+qml-docking-engine
+qml-docking-engine --workbench
+```
+
+The installed package also supports `python -m qml_docking_engine` with the
+same flags. From an uninstalled checkout with PySide6 available, use
+`python examples/minimal.py`, `python examples/editor.py`, or the compatibility
+launcher `python main.py [--workbench]`.
+
+### Try the examples
+
+- **Minimal dock layout:** Drag a tab to reorder it, drop it into another group,
+  or drop it at a pane edge to split. Press Escape to cancel a drag. Resize the
+  splitters to see the item minima; rejected drops are reported in the footer.
+- **Editor workbench:** Click an icon in the left rail to switch sidebar tabs,
+  or drag it within its group to reorder it. Use **View** to toggle or reposition
+  regions. After creating two groups, drag the blank part of a tab strip to move
+  a group; drop it on another group in the same region to swap them, or outside
+  the window to float it. Use **Dock Back** to return it. Edit `README.md` or
+  `layout.json` in the example and switch tabs to see the host retain the draft.
 
 ## Choose an integration path
 
-There are three integration levels, from model-only to a complete workbench:
-
-| Path | Provided by QMLDockingEngine | Host application supplies |
-| --- | --- | --- |
-| Workbench surface | `WorkbenchModel`, `DockingSurface.qml`, and the packaged tab/group and docking interactions. `Main.qml` is a compatibility window; `DemoWindow.qml` is the demo host. | Dock-item definitions, optional real-content delegate, handling for item actions and host-routed events, persistence/storage policy, and surrounding window chrome. |
-| Embeddable `DockLayoutView` | `DockLayout`, its Qt-facing `DockLayoutAdapter`, and a reusable `DockLayoutView.qml` item with split/tab rendering, resizing, and tab docking. | The host's surrounding layout/window, mock or real dock items, a content delegate, and persistence policy. |
-| `DockLayout` core only | UI-independent tree, tab/group mutations, validation, size calculations, and JSON serialization. | A custom Qt adapter/renderer and whichever input and UI policies the host needs. |
-
-`DockingSurface.qml` is the embeddable workbench UI; the workbench constructor
-starts empty and `create_demo_workbench()` supplies placeholder items for the
-demo. It is distinct from the core `DockLayoutView.qml`; the two use different
-model adapters and tree APIs. See [`INTEGRATION.md`](INTEGRATION.md) for the
-exact boundary, defaults, and host responsibilities. The
-[minimal example](examples/README.md) demonstrates the generic core view.
-
-## Core model
-
-`DockLayout` is independent of QML presentation objects:
+| Path | Use it for |
+| --- | --- |
+| **`DockLayoutView` (default)** | Host-defined split/tab panes without a fixed center, sidebar, or panel. Supports tab selection, overflow, reordering, constrained splitting and resizing, Escape-to-cancel, and host content delegates. |
+| `DockingSurface` (optional) | An editor with surrounding regions, workbench-specific commands and presentation metrics, or group tear-off windows. Shares the core model but uses a different QML adapter. |
+| `DockLayout` only | A Python model for a host that provides its own renderer and input policy. |
 
 ```python
-from qml_docking_engine import DockItem, DockLayout
+from qml_docking_engine import DockItem, DockLayout, DockLayoutAdapter
 
 layout = DockLayout()
 layout.add_item(DockItem("files", "Files", min_width=180), "main")
 layout.add_item(DockItem("notes", "Notes"), "main")
 layout.split_group("main", "notes", "notes-group", orientation="horizontal")
-
-saved_state = layout.to_json()
-restored = DockLayout.from_json(saved_state)
+adapter = DockLayoutAdapter(layout)  # keep a reference while QML uses it
 ```
 
-`WorkbenchModel.serializeLayout()` returns the complete, versioned workbench
-snapshot as JSON text, and `restoreLayout(snapshot)` validates and restores it.
-The engine and demo do not choose a storage backend, workspace identity, or
-automatic-save policy. A host may put the string in a file, database, settings
-store, or any other format and supply it when restoring.
+Pass the adapter to `DockLayoutView` and set `contentDelegate` to your own
+component. The delegate receives a stable item ID and descriptor. Both surfaces
+can recreate a delegate when its tab changes or moves; keep durable UI state
+in the host keyed by item ID. See [INTEGRATION.md](INTEGRATION.md) for complete
+setup, the delegate contracts, and the optional workbench configuration.
 
-Items can also describe their tab icon, content text, close behavior, minimum
-size, allowed workbench regions, and actions. The QML adapter accepts the same
-descriptor as JSON through `WorkbenchModel.addDockItemFromJson`. Toolbar and
-overflow actions are rendered for the active item; connect to
-`itemActionTriggered` to handle action IDs in the application:
+`DockLayout.to_json()` and `WorkbenchModel.serializeLayout()` produce versioned
+snapshots. The host decides when and where to save them, and owns recovery if a
+snapshot cannot be restored. Workbench layout snapshots include floating group
+positions and sizes; native window managers may choose the actual placement.
 
-```python
-import json
-from qml_docking_engine import WorkbenchFeatures
-from qml_docking_engine.workbench import WorkbenchModel
+## Development
 
-workbench = WorkbenchModel(features=WorkbenchFeatures(
-    center_editor=True,
-    left_area=True,
-))
-workbench.addDockItemFromJson(
-    "sidebar",
-    "main",
-    json.dumps({
-        "id": "custom-view",
-        "title": "Custom View",
-        "icon": "⌕",
-        "content": "Host-provided view content",
-        "min_width": 220,
-        "min_height": 140,
-        "close_behavior": "hide",
-        "allowed_targets": ["sidebar", "editor"],
-        "actions": [
-            {"id": "refresh", "title": "Refresh", "icon": "↻", "placement": "toolbar"},
-            {"id": "details", "title": "Details", "placement": "overflow"},
-        ],
-    }),
-)
+Run the suite from the repository root:
+
+```powershell
+$env:PYTHONPATH = 'src'
+.\.venv\Scripts\python.exe -m unittest discover -s tests -q
 ```
 
-Enable `right_area` or `panel_area` independently as needed. The center editor
-must be enabled for either side area or the panel to be available. The built-in
-demo uses `WorkbenchFeatures.all_enabled()` explicitly.
-
-Editor items may opt into in-item splitting with `"supports_split": true`.
-`WorkbenchModel.setItemSplitMode` selects `"synchronized"` or `"independent"`
-panes; subscribe to `itemPaneNavigationRequested` to route pane navigation to
-the host's actual content renderer. The mode is persisted with the item.
-
-Presentation is configured separately from `WorkbenchModel`:
-
-```python
-from qml_docking_engine import DockingPresentation
-
-presentation = DockingPresentation(metrics={
-    "tabStripHeight": {"regular": 40, "compact": 32},
-    "toolbarSpacing": {"regular": 8},
-})
+```sh
+PYTHONPATH=src python -m unittest discover -s tests -q
 ```
 
-Metric overrides are per component. An omitted metric uses the library's
-density-specific default; if only its regular value is supplied, that value is
-also used in compact density. A compact-only value leaves the regular default
-unchanged. Pass this object to QML as the `presentation` context property. The
-demo selects reduced-motion preference from the platform, environment, or CLI;
-other hosts can set `reduced_motion` when constructing `DockingPresentation`.
+The QML suite uses Qt's offscreen platform. The example launchers detect the
+platform's reduced-motion preference where supported; override it with
+`QMLDOCKINGENGINE_REDUCED_MOTION=1`, `--reduced-motion`, or `--no-reduced-motion`.
 
-## Tests and project notes
+With the package installed or `src` on `PYTHONPATH`, run the model benchmark
+with `python -m benchmarks.layout_benchmark --tabs 500 --groups 48`. Add `--qml`
+to measure offscreen workbench loading, tab selection, and drag previews.
 
-Run the model and headless QML interaction tests from a source checkout with:
+## Design references
 
-```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
-```
-
-The tests use Qt’s offscreen platform for QML interaction coverage. Known
-reduced-motion preference is detected at startup; override it with
-`QMLDOCKINGENGINE_REDUCED_MOTION=1`, `--reduced-motion`, or
-`--no-reduced-motion`. Follow-up parity work is tracked in
-[`DOCKING_PARITY.md`](DOCKING_PARITY.md), including floating windows and manual
-screen-reader validation.
+The Python/QML implementation was developed with AI coding tools. The workbench
+uses [VS Code](https://github.com/microsoft/vscode) as a behavioral reference;
+its source code is not vendored here. The [MIT license](LICENSE) covers this
+repository. See [VS Code's license](https://github.com/microsoft/vscode/blob/main/LICENSE.txt)
+for upstream terms. The editor example references VS Code's
+[tab heights](https://github.com/microsoft/vscode/blob/bdf37d11728283b18f2a59ebbb2afe79d60eef57/src/vs/workbench/browser/parts/editor/editorTabsControl.ts),
+[tab styling](https://github.com/microsoft/vscode/blob/bdf37d11728283b18f2a59ebbb2afe79d60eef57/src/vs/workbench/browser/parts/editor/media/multieditortabscontrol.css),
+and [activity bar sizing](https://github.com/microsoft/vscode/blob/bdf37d11728283b18f2a59ebbb2afe79d60eef57/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts).

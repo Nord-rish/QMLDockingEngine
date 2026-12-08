@@ -3,13 +3,28 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 
-Item {
+FocusScope {
     id: window
     objectName: "Main"
     required property var workbench
     required property var presentation
     property var hostWindow: Window.window
     property Component contentDelegate: null
+    property bool controlsVisible: true
+    property real contentMargins: 12
+    property string primarySidebarTitle: "PRIMARY SIDEBAR"
+    property string secondarySidebarTitle: "SECONDARY SIDEBAR"
+    property var tabAppearance: null
+    property var sidebarTabRail: null
+    property bool dragGroupsFromTabStrip: false
+    property real splitterLineWidth: 0 // zero fills the handle; nonzero leaves a larger hit area
+    property bool shortcutsEnabled: true
+    // Hosts can replace the workbench defaults with their own keymap.
+    property var shortcutOverrides: ({})
+    readonly property bool shortcutsActive: shortcutsEnabled && visible && enabled &&
+                                             hostWindow && (activeFocus || !hostWindow.activeFocusItem ||
+                                             hostWindow.activeFocusItem === hostWindow.contentItem)
+    focus: true
     property var metrics: presentation ? presentation.metrics : null
     property bool systemReducedMotion: presentation.reducedMotion
     property real overflowScrollbarHeight: 6
@@ -18,6 +33,7 @@ Item {
     property real maximumDragPreviewWidth: 360
     property color editorBackgroundColor: "#1e1e1e"
     property color panelBackgroundColor: "#252526"
+    property color sidebarBackgroundColor: panelBackgroundColor
     property color splitterColor: "#3e3e42"
     property color splitterHoverColor: "#666666"
     property color focusAccentColor: "#007acc"
@@ -85,17 +101,81 @@ Item {
         return false
     }
 
-    function assignItemContent(item, itemData, region, groupId, paneIndex) {
-        if (!item)
-            return
-        const dockItem = itemData || ({})
-        item.dockItem = itemData
-        item.dockItemId = dockItem.id || ""
-        item.dockRegion = region
-        item.dockGroupId = groupId
-        item.dockPaneIndex = paneIndex
-        item.objectName = "active-content-" + region + "-" + groupId +
-                          (paneIndex >= 0 ? "-pane-" + paneIndex : "")
+    function shortcutSequence(defaultSequence) {
+        return defaultSequence in shortcutOverrides ? shortcutOverrides[defaultSequence] : defaultSequence
+    }
+
+    function confirmResetLayout() {
+        resetLayoutDialog.open()
+    }
+
+    function dockGroups(node) {
+        if (!node)
+            return []
+        if (node.type === "group")
+            return [node]
+        let groups = []
+        for (const child of node.children)
+            groups = groups.concat(dockGroups(child))
+        return groups
+    }
+
+    Binding {
+        target: window.sidebarTabRail
+        property: "groups"
+        value: window.dockGroups(window.sidebarTree)
+        when: window.sidebarTabRail !== null
+    }
+    Binding {
+        target: window.sidebarTabRail
+        property: "dragState"
+        value: dockDragState
+        when: window.sidebarTabRail !== null
+    }
+
+    component GroupDragArea: Item {
+        id: area
+        property string region
+        property string groupId
+        property string title
+        property bool canDrag: true
+        DragHandler {
+            target: null
+            enabled: area.canDrag
+            acceptedButtons: Qt.LeftButton
+            cursorShape: active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+            onCanceled: dockDragState.cancelDrag()
+            onCentroidChanged: if (active) {
+                dockDragState.sceneX = centroid.scenePosition.x
+                dockDragState.sceneY = centroid.scenePosition.y
+            }
+            onActiveChanged: {
+                if (active)
+                    dockDragState.beginGroupDrag(area.region, area.groupId, area.title,
+                                                 centroid.scenePosition.x, centroid.scenePosition.y)
+                else
+                    dockDragState.dropGroup(area.region, area.groupId, centroid.scenePosition)
+            }
+        }
+    }
+
+    component SplitterHandle: Rectangle {
+        id: handle
+        required property int orientation
+        color: window.splitterLineWidth === 0 ? line.color : "transparent"
+        Accessible.role: Accessible.Splitter
+        Rectangle {
+            id: line
+            anchors.centerIn: parent
+            width: handle.orientation === Qt.Horizontal && window.splitterLineWidth > 0 ? window.splitterLineWidth : parent.width
+            height: handle.orientation === Qt.Vertical && window.splitterLineWidth > 0 ? window.splitterLineWidth : parent.height
+            color: handle.SplitHandle.pressed ? window.focusAccentColor
+                   : hover.hovered ? window.splitterHoverColor : window.splitterColor
+        }
+        HoverHandler {
+            id: hover
+            cursorShape: handle.orientation === Qt.Horizontal ? Qt.SizeHorCursor : Qt.SizeVerCursor
+        }
     }
 
     function alignToDevicePixel(value) {
@@ -132,6 +212,19 @@ Item {
         property string focusedRegion: ""
         property string focusedGroupId: ""
         property string focusedItemId: ""
+        property string focusedEditorGroupId: ""
+
+        function noteEditorGroup(groupId) {
+            focusedEditorGroupId = groupId
+        }
+
+        function noteTabFocus(region, groupId, itemId) {
+            focusedRegion = region
+            focusedGroupId = groupId
+            focusedItemId = itemId
+            if (region === "editor")
+                noteEditorGroup(groupId)
+        }
 
         function beginDrag(region, itemId, groupId, title, icon, allowedTargets, x, y) {
             feedback = ""
@@ -283,6 +376,18 @@ Item {
         function dropGroup(region, groupId, releasePosition) {
             if (!active || !groupDrag || sourceRegion !== region || sourceGroupId !== groupId)
                 return
+            if (window.dragGroupsFromTabStrip) {
+                for (const group of regionGroupTargets) {
+                    if (!group || !group.visible || group.dockRegion !== region || group.dockGroupId === groupId)
+                        continue
+                    const local = group.mapFromItem(null, releasePosition)
+                    if (local.x >= 0 && local.y >= 0 && local.x <= group.width && local.y <= group.height) {
+                        const accepted = workbench.swapRegionGroups(region, groupId, group.dockGroupId)
+                        finishDrop(accepted, "Group move rejected")
+                        return
+                    }
+                }
+            }
             for (let i = 0; i < dockRegionTargets.length; ++i) {
                 const target = dockRegionTargets[i]
                 if (!target || target.dockRegion === region || !target.visible)
@@ -299,10 +404,10 @@ Item {
                 finishDrop(accepted, "Group move rejected: the target region is too small")
                 return
             }
-            const workbenchPosition = workbenchSplit.mapFromItem(null, releasePosition)
+            const bounds = window.dragGroupsFromTabStrip && window.hostWindow ? window.hostWindow.contentItem : workbenchSplit
+            const workbenchPosition = bounds.mapFromItem(null, releasePosition)
             if (workbenchPosition.x < 0 || workbenchPosition.y < 0 ||
-                    workbenchPosition.x > workbenchSplit.width ||
-                    workbenchPosition.y > workbenchSplit.height) {
+                    workbenchPosition.x > bounds.width || workbenchPosition.y > bounds.height) {
                 const floatingId = workbench.detachRegionGroup(
                     region,
                     groupId,
@@ -342,7 +447,8 @@ Item {
             else if (region === "panel" && !workbench.panelVisible)
                 workbench.setRegionVisible("panel", true)
             focusedRegion = region
-            focusTab(region, "", "")
+            focusTab(region, region === "editor" && !workbench.maximizedEditorGroupId
+                             ? workbench.editorGroupId : "", "")
         }
 
         function focusTab(region, groupId, itemId) {
@@ -394,6 +500,20 @@ Item {
             return false
         }
 
+        function dropWidth(group, orientation) {
+            const handle = orientation === "horizontal" ? window.metrics.nestedSplitterThickness : 0
+            return Math.max(1, group.dockDropWidth - handle)
+        }
+
+        function dropHeight(group, orientation) {
+            // Model entry points use 38px of chrome per group by default.
+            // Translate the actual strip and handle space before checking a drop.
+            const vertical = orientation === "vertical"
+            const chrome = (group.dockTabStripHeight - workbench.defaultTabStripHeight) * (vertical ? 2 : 1)
+            const handle = vertical ? window.metrics.nestedSplitterThickness : 0
+            return Math.max(1, group.height - chrome - handle)
+        }
+
         function moveFocusedItem(targetRegion) {
             if (!focusedItemId || !focusedRegion) {
                 finishDrop(false, "Focus a tab before moving it")
@@ -403,34 +523,19 @@ Item {
                 finishDrop(false, "The destination region is disabled")
                 return
             }
-            if (targetRegion === "sidebar" && !workbench.sidebarVisible)
-                workbench.setRegionVisible("sidebar", true)
-            else if (targetRegion === "secondary" && !workbench.secondaryVisible)
-                workbench.setRegionVisible("secondary", true)
-            else if (targetRegion === "panel" && !workbench.panelVisible)
-                workbench.setRegionVisible("panel", true)
-            Qt.callLater(function() {
-                for (let i = 0; i < dockDragState.regionGroupTargets.length; ++i) {
-                    const target = dockDragState.regionGroupTargets[i]
-                    if (!target || target.dockRegion !== targetRegion || !target.visible)
-                        continue
-                    const accepted = workbench.dockItemToGroup(
-                        focusedRegion,
-                        focusedItemId,
-                        targetRegion,
-                        target.dockGroupId,
-                        "",
-                        false,
-                        target.dockDropWidth,
-                        target.height
-                    )
-                    finishDrop(accepted, "Keyboard move rejected: the target region cannot accept this tab")
-                    if (accepted)
-                        focusTab(targetRegion, target.dockGroupId, focusedItemId)
-                    return
-                }
-                finishDrop(false, "No visible target group for keyboard move")
-            })
+            const itemId = focusedItemId
+            const targetGroupId = workbench.baseGroupId(targetRegion)
+            const target = regionGroupTargets.find(group => group && group.visible &&
+                group.dockRegion === targetRegion && group.dockGroupId === targetGroupId)
+            const accepted = workbench.dockItemToGroup(
+                focusedRegion, itemId, targetRegion, targetGroupId, "", false,
+                target ? dropWidth(target, "") : 0, target ? dropHeight(target, "") : 0
+            )
+            finishDrop(accepted, "Keyboard move rejected: the target region cannot accept this tab")
+            if (accepted) {
+                workbench.setRegionVisible(targetRegion, true)
+                focusTab(targetRegion, targetGroupId, itemId)
+            }
         }
 
         function splitFocusedEditor(orientation, before) {
@@ -453,8 +558,8 @@ Item {
                 focusedGroupId,
                 orientation,
                 before,
-                target.dockDropWidth,
-                target.height
+                 dropWidth(target, orientation),
+                 dropHeight(target, orientation)
             )
             finishDrop(accepted, "Keyboard split rejected: the group is too small or has one tab")
             if (accepted)
@@ -474,9 +579,11 @@ Item {
                 finishDrop(false, "No editor group " + direction + " of the focused group")
                 return
             }
-            const accepted = workbench.moveRegionItemToGroup(
-                "editor", sourceGroupId, itemId, targetGroupId
-            )
+            const target = regionGroupTargets.find(group => group && group.visible &&
+                group.dockRegion === "editor" && group.dockGroupId === targetGroupId)
+            const accepted = target && workbench.dockItemToGroup(
+                "editor", itemId, "editor", targetGroupId, "", false,
+                dropWidth(target, ""), dropHeight(target, ""))
             finishDrop(accepted, "Keyboard group move was rejected")
             if (accepted)
                 Qt.callLater(function() { dockDragState.focusTab("editor", targetGroupId, itemId) })
@@ -517,8 +624,8 @@ Item {
                 targetGroupId,
                 "",
                 false,
-                target.dockDropWidth,
-                target.height
+                 dropWidth(target, ""),
+                 dropHeight(target, "")
             )
             finishDrop(accepted, "Keyboard move to group was rejected")
             if (accepted)
@@ -602,103 +709,123 @@ Item {
     }
 
     Shortcut {
-        sequence: "Escape"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Escape")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsEnabled && window.visible && dockDragState.active
         onActivated: dockDragState.cancelDrag()
     }
     Shortcut {
-        sequence: "Ctrl+1"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+1")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive && workbench.centerEditorEnabled
         onActivated: dockDragState.focusRegion("editor")
     }
     Shortcut {
-        sequence: "Ctrl+Shift+E"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Shift+E")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive && workbench.regionEnabled("sidebar")
         onActivated: dockDragState.focusRegion("sidebar")
     }
     Shortcut {
-        sequence: "Ctrl+2"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+2")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive && workbench.regionEnabled("secondary")
         onActivated: dockDragState.focusRegion("secondary")
     }
     Shortcut {
-        sequence: "Ctrl+J"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+J")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive && workbench.panelAreaEnabled
         onActivated: dockDragState.focusRegion("panel")
     }
     Shortcut {
-        sequence: "F6"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("F6")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.focusNextRegion()
     }
     Shortcut {
-        sequence: "Ctrl+Alt+1"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+1")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive && workbench.regionEnabled("sidebar")
         onActivated: dockDragState.moveFocusedItem("sidebar")
     }
     Shortcut {
-        sequence: "Ctrl+Alt+2"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+2")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive && workbench.regionEnabled("secondary")
         onActivated: dockDragState.moveFocusedItem("secondary")
     }
     Shortcut {
-        sequence: "Ctrl+Alt+3"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+3")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive && workbench.panelAreaEnabled
         onActivated: dockDragState.moveFocusedItem("panel")
     }
     Shortcut {
-        sequence: "Ctrl+Alt+0"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+0")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive && workbench.centerEditorEnabled
         onActivated: dockDragState.moveFocusedItem("editor")
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Left"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+Left")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.splitFocusedEditor("horizontal", true)
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Right"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+Right")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.splitFocusedEditor("horizontal", false)
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Up"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+Up")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.splitFocusedEditor("vertical", true)
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Down"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+Down")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.splitFocusedEditor("vertical", false)
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Shift+Left"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+Shift+Left")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.moveFocusedEditorToNeighbor("left")
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Shift+Right"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+Shift+Right")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.moveFocusedEditorToNeighbor("right")
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Shift+Up"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+Shift+Up")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.moveFocusedEditorToNeighbor("up")
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Shift+Down"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+Shift+Down")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.moveFocusedEditorToNeighbor("down")
     }
     Shortcut {
-        sequence: "Ctrl+Alt+Shift+G"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+Shift+G")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: dockDragState.openMoveToGroupMenu()
     }
     Shortcut {
-        sequence: "Ctrl+Alt+R"
-        context: Qt.ApplicationShortcut
+        sequence: window.shortcutSequence("Ctrl+Alt+R")
+        context: Qt.WindowShortcut
+        enabled: window.shortcutsActive
         onActivated: resetLayoutDialog.open()
     }
 
@@ -773,6 +900,7 @@ Item {
         spacing: 0
 
         ToolBar {
+            visible: window.controlsVisible
             Layout.fillWidth: true
             Accessible.name: "Workbench controls"
             RowLayout {
@@ -912,17 +1040,12 @@ Item {
             orientation: Qt.Horizontal
             Layout.fillWidth: true
             Layout.fillHeight: true
-            handle: Rectangle {
+            handle: SplitterHandle {
                 objectName: "workbench-splitter-handle"
+                orientation: workbenchSplit.orientation
                 implicitWidth: window.metrics.workbenchSplitterThickness
                 implicitHeight: window.metrics.workbenchSplitterThickness
-                color: SplitHandle.pressed ? window.focusAccentColor : splitterHover.hovered ? window.splitterHoverColor : window.splitterColor
                 Accessible.name: "Workbench region splitter"
-                Accessible.role: Accessible.Splitter
-                HoverHandler {
-                    id: splitterHover
-                    cursorShape: Qt.SizeHorCursor
-                }
             }
             onResizingChanged: {
                 if (!resizing && workbench) {
@@ -1101,8 +1224,8 @@ Item {
             Accessible.name: region === "sidebar" ? "Primary Sidebar" : "Secondary Sidebar"
             Accessible.role: Accessible.Pane
             visible: active && workbench &&
-                     (region === "sidebar" ? workbench.sidebarVisible : workbench.secondaryVisible)
-            color: window.panelBackgroundColor
+                         (region === "sidebar" ? workbench.sidebarVisible : workbench.secondaryVisible)
+            color: window.sidebarBackgroundColor
 
             Component.onCompleted: dockDragState.registerRegionPane(sideBarPane)
             Component.onDestruction: dockDragState.unregisterRegionPane(sideBarPane)
@@ -1115,7 +1238,8 @@ Item {
                 anchors.fill: parent
                 spacing: 0
                 Label {
-                    text: sideBarPane.region === "sidebar" ? "PRIMARY SIDEBAR" : "SECONDARY SIDEBAR"
+                    visible: !window.sidebarTabRail || sideBarPane.region !== "sidebar"
+                    text: sideBarPane.region === "sidebar" ? window.primarySidebarTitle : window.secondarySidebarTitle
                     color: window.headingTextColor
                     font.bold: true
                     font.pixelSize: window.metrics.sidebarHeadingFontSize
@@ -1177,17 +1301,12 @@ Item {
             objectName: "center-split"
             property string region: "center"
             orientation: window.panelHorizontal ? Qt.Horizontal : Qt.Vertical
-            handle: Rectangle {
+            handle: SplitterHandle {
                 objectName: "center-splitter-handle"
+                orientation: centerSplit.orientation
                 implicitWidth: window.metrics.panelSplitterThickness
                 implicitHeight: window.metrics.panelSplitterThickness
-                color: SplitHandle.pressed ? window.focusAccentColor : splitterHover.hovered ? window.splitterHoverColor : window.splitterColor
                 Accessible.name: "Editor and panel splitter"
-                Accessible.role: Accessible.Splitter
-                HoverHandler {
-                    id: splitterHover
-                    cursorShape: centerSplit.orientation === Qt.Horizontal ? Qt.SizeHorCursor : Qt.SizeVerCursor
-                }
             }
 
             onResizingChanged: {
@@ -1250,7 +1369,7 @@ Item {
             property string region: "editor"
             property string dockGroupId: nodeData ? nodeData.id : ""
             property string dockRegion: region
-            property bool dockGroupLocked: !!(nodeData && nodeData.locked)
+             property bool dockGroupLocked: !!(nodeData && nodeData.locked)
             property string activeTitle: nodeData && typeof nodeData.activeTitle === "string"
                                          ? nodeData.activeTitle : ""
             property string activeContent: nodeData && typeof nodeData.activeContent === "string"
@@ -1263,13 +1382,15 @@ Item {
                                              ? nodeData.activeSplitMode : "none"
             property var activeActions: nodeData && Array.isArray(nodeData.activeActions)
                                         ? nodeData.activeActions : []
-            property bool centeredContent: region === "editor" && workbench &&
-                                           workbench.centeredEditorLayout
+             property bool centeredContent: region === "editor" && workbench &&
+                                            workbench.centeredEditorLayout
+             readonly property bool railTabs: !!window.sidebarTabRail && region === "sidebar"
             property int centeredMotionDuration: window.systemReducedMotion ? 0 : 180
             property Item contentFocusItem: groupContentArea
             property bool bottomPanelAlignment: region === "panel" && workbench &&
                                                 workbench.panelPosition === "bottom" && !workbench.panelMaximized
-            property var dockTabStripItem: groupTabStrip.item
+            property var dockTabStripItem: railTabs ? null : groupTabStrip.item
+             readonly property real dockTabStripHeight: groupTabStrip.height
             property real contentWidth: bottomPanelAlignment && workbench.panelAlignment !== "justify"
                                         ? width * 0.7
                                         : centeredContent ? Math.min(width, window.centeredEditorMaxWidth) : width
@@ -1289,8 +1410,8 @@ Item {
                            editorGroup.region,
                            editorGroup.dockGroupId,
                            orientation,
-                           editorGroup.dockDropWidth,
-                           editorGroup.height
+                             dockDragState.dropWidth(editorGroup, orientation),
+                             dockDragState.dropHeight(editorGroup, orientation)
                        )
             }
             objectName: region + "-group-" + dockGroupId
@@ -1299,12 +1420,15 @@ Item {
             Accessible.description: workbench && workbench.maximizedEditorGroupId === dockGroupId
                                    ? "Maximized editor group"
                                    : dockGroupLocked ? "Locked dock group" : "Dock group"
-            color: window.editorBackgroundColor
+             color: !window.tabAppearance || region === "editor" ? window.editorBackgroundColor
+                   : region === "panel" ? window.panelBackgroundColor : window.sidebarBackgroundColor
 
-            onNodeDataChanged: {
+             onNodeDataChanged: {
                 if (nodeData)
                     dockDragState.registerRegionGroup(editorGroup)
-            }
+             }
+             onActiveFocusChanged: if (activeFocus && region === "editor" && window.tabAppearance)
+                 dockDragState.noteEditorGroup(dockGroupId)
             Component.onDestruction: dockDragState.unregisterRegionGroup(editorGroup)
 
             ColumnLayout {
@@ -1335,17 +1459,19 @@ Item {
                 Loader {
                     id: groupTabStrip
                     Layout.fillWidth: true
-                    Layout.rightMargin: editorGroup.region === "sidebar" ? 0 : 40
-                    Layout.preferredHeight: editorGroup.region === "sidebar"
-                                            ? (item ? item.implicitHeight : 0)
-                                            : window.metrics.tabStripHeight + 1
+                     Layout.rightMargin: editorGroup.region === "sidebar" || window.dragGroupsFromTabStrip ? 0 : 40
+                     Layout.preferredHeight: editorGroup.railTabs ? 35 : editorGroup.region === "sidebar"
+                                             ? (item ? item.implicitHeight : 0)
+                                             : window.tabAppearance ? window.tabAppearance.stripHeight(region)
+                                                                    : window.metrics.tabStripHeight + 1
                     property var nodeData: editorGroup.nodeData
                     property string region: editorGroup.region
                     property string groupId: editorGroup.dockGroupId
-                    property real targetWidth: editorGroup.dockDropWidth
-                    property real targetHeight: editorGroup.height
+                     property real targetWidth: dockDragState.dropWidth(editorGroup, "horizontal")
+                     property real targetHeight: dockDragState.dropHeight(editorGroup, "horizontal")
                     property bool groupLocked: editorGroup.dockGroupLocked
-                    sourceComponent: region === "sidebar" ? verticalTabStripComponent : horizontalTabStripComponent
+                     sourceComponent: editorGroup.railTabs ? sidebarGroupTitleComponent
+                                      : region === "sidebar" ? verticalTabStripComponent : horizontalTabStripComponent
                     onLoaded: {
                         item.nodeData = nodeData
                         item.region = region
@@ -1367,7 +1493,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     activeFocusOnTab: true
-                    color: window.editorBackgroundColor
+                    color: editorGroup.color
                     Accessible.role: Accessible.Pane
                     border.width: activeFocus ? 2 : 0
                     border.color: window.focusAccentColor
@@ -1452,24 +1578,21 @@ Item {
                             }
                         }
                     }
-                    Loader {
+                    DockContentLoader {
                         id: hostContentLoader
                         objectName: "host-content-loader-" + editorGroup.region + "-" + editorGroup.dockGroupId
                         anchors.fill: parent
-                        anchors.margins: 12
+                        anchors.margins: window.contentMargins
                         z: 2
                         visible: !!window.contentDelegate &&
                                  (editorGroup.region !== "editor" || !editorGroup.activeSupportsSplit ||
                                   editorGroup.activeSplitMode === "none")
-                        active: visible
-                        sourceComponent: window.contentDelegate
-                        property var itemData: editorGroup.activeItemData
-                        onLoaded: window.assignItemContent(
-                            item, itemData, editorGroup.region, editorGroup.dockGroupId, -1
-                        )
-                        onItemDataChanged: if (item) window.assignItemContent(
-                            item, itemData, editorGroup.region, editorGroup.dockGroupId, -1
-                        )
+                        contentDelegate: window.contentDelegate
+                        itemId: editorGroup.activeItemId
+                        itemData: editorGroup.activeItemData
+                        region: editorGroup.region
+                        groupId: editorGroup.dockGroupId
+                        delegateObjectName: "active-content-" + region + "-" + groupId
                     }
                     RowLayout {
                         objectName: "item-split-panes-" + editorGroup.region + "-" + editorGroup.dockGroupId
@@ -1551,21 +1674,17 @@ Item {
                                         horizontalAlignment: Text.AlignHCenter
                                     }
                                 }
-                                Loader {
+                                 DockContentLoader {
                                     anchors.fill: parent
                                     anchors.margins: 12
                                     visible: !!window.contentDelegate
-                                    active: visible
-                                    sourceComponent: window.contentDelegate
-                                    property var itemData: editorGroup.activeItemData
-                                    onLoaded: window.assignItemContent(
-                                        item, itemData, editorGroup.region,
-                                        editorGroup.dockGroupId, index
-                                    )
-                                    onItemDataChanged: if (item) window.assignItemContent(
-                                        item, itemData, editorGroup.region,
-                                        editorGroup.dockGroupId, index
-                                    )
+                                     contentDelegate: window.contentDelegate
+                                     itemId: editorGroup.activeItemId
+                                     itemData: editorGroup.activeItemData
+                                     region: editorGroup.region
+                                     groupId: editorGroup.dockGroupId
+                                     paneIndex: index
+                                     delegateObjectName: "active-content-" + region + "-" + groupId + "-pane-" + index
                                 }
                             }
                         }
@@ -1653,20 +1772,24 @@ Item {
                 objectName: editorGroup.region === "sidebar"
                             ? ""
                             : "drag-group-" + editorGroup.region + "-" + editorGroup.dockGroupId
-                visible: editorGroup.region !== "sidebar"
+                visible: editorGroup.region !== "sidebar" && !window.dragGroupsFromTabStrip
                 x: groupLayout.x + groupLayout.width - width
                 y: 0
                 z: 200
                 width: 40
-                height: 38
+                height: window.tabAppearance ? window.metrics.tabStripHeight + 1 : 38
                 Accessible.name: "Drag " + editorGroup.region + " group"
+                HoverHandler { id: groupHandleHover }
+                ToolTip.visible: !!window.tabAppearance && groupHandleHover.hovered
+                ToolTip.text: qsTr("Drag dock group")
                 Rectangle {
                     anchors.fill: parent
-                    color: window.groupDragHandleColor
+                    color: window.tabAppearance && groupHandleHover.hovered
+                           ? Qt.lighter(window.groupDragHandleColor, 1.5) : window.groupDragHandleColor
                 }
                 Label {
                     anchors.centerIn: parent
-                    text: "⋮"
+                    text: window.tabAppearance ? "⋯" : "⋮"
                     color: window.tabIconTextColor
                 }
                 DragHandler {
@@ -1722,30 +1845,87 @@ Item {
         }
     }
 
+    readonly property var floatingGroups: workbench ? JSON.parse(workbench.floatingGroupsJson) : []
+    onFloatingGroupsChanged: {
+        const ids = floatingGroups.map(group => group.id)
+        for (let i = floatingWindowIds.count - 1; i >= 0; --i) {
+            if (!ids.includes(floatingWindowIds.get(i).floatingId))
+                floatingWindowIds.remove(i)
+        }
+        for (const id of ids) {
+            let found = false
+            for (let i = 0; i < floatingWindowIds.count; ++i)
+                found = found || floatingWindowIds.get(i).floatingId === id
+            if (!found)
+                floatingWindowIds.append({floatingId: id})
+        }
+    }
+
+    ListModel { id: floatingWindowIds }
+
     Instantiator {
         id: floatingGroupWindows
-        model: workbench ? JSON.parse(workbench.floatingGroupsJson) : []
+        model: floatingWindowIds
         delegate: Window {
             id: floatingWindow
-            required property var modelData
-            property var floatingData: modelData
-            objectName: "floating-window-" + floatingData.id
-            visible: true
-            width: floatingData.width
-            height: floatingData.height
-            x: floatingData.x
-            y: floatingData.y
-            minimumWidth: 320
-            minimumHeight: 240
-            title: floatingData.title
-            onXChanged: workbench.setFloatingGroupBounds(floatingData.id, x, y, width, height)
-            onYChanged: workbench.setFloatingGroupBounds(floatingData.id, x, y, width, height)
-            onWidthChanged: workbench.setFloatingGroupBounds(floatingData.id, x, y, width, height)
-            onHeightChanged: workbench.setFloatingGroupBounds(floatingData.id, x, y, width, height)
+            required property string floatingId
+            property var floatingData: window.floatingGroups.find(group => group.id === floatingId) || null
+            readonly property string region: floatingData ? floatingData.sourceRegion : ""
+            readonly property var savedBounds: floatingData
+                                             ? [floatingData.x, floatingData.y, floatingData.width, floatingData.height] : []
+            property string appliedBounds: ""
+            property bool applyingBounds: false
+            property bool ready: false
+            objectName: "floating-window-" + floatingId
+            transientParent: window.hostWindow
+            visible: ready && window.visible && !!floatingData
+            minimumWidth: Math.min(16000, Math.max(320, floatingData ? floatingData.minimumWidth : 0))
+            minimumHeight: Math.min(16000, Math.max(240, floatingData ? floatingData.minimumHeight : 0))
+            title: floatingData ? floatingData.title : ""
+
+            function applyBounds() {
+                const key = savedBounds.join(":")
+                if (!floatingData || key === appliedBounds)
+                    return
+                appliedBounds = key
+                applyingBounds = true
+                const bounds = workbench.visibleFloatingBounds(
+                    savedBounds[0], savedBounds[1],
+                    Math.max(minimumWidth, savedBounds[2]), Math.max(minimumHeight, savedBounds[3]))
+                x = bounds[0]
+                y = bounds[1]
+                width = bounds[2]
+                height = bounds[3]
+                applyingBounds = false
+            }
+
+            function scheduleBoundsSave() {
+                if (ready && !applyingBounds && floatingData && visibility === Window.Windowed)
+                    boundsSave.restart()
+            }
+
+            Component.onCompleted: {
+                applyBounds()
+                ready = true
+            }
+            onSavedBoundsChanged: if (ready) applyBounds()
+            onXChanged: scheduleBoundsSave()
+            onYChanged: scheduleBoundsSave()
+            onWidthChanged: scheduleBoundsSave()
+            onHeightChanged: scheduleBoundsSave()
+            Timer {
+                id: boundsSave
+                interval: 0
+                onTriggered: if (floatingWindow.floatingData) {
+                    const bounds = [floatingWindow.x, floatingWindow.y, floatingWindow.width, floatingWindow.height]
+                    floatingWindow.appliedBounds = bounds.join(":")
+                    workbench.setFloatingGroupBounds(floatingWindow.floatingId, ...bounds)
+                }
+            }
             onClosing: function(close) {
-                close.accepted = workbench.redockFloatingGroup(
-                    floatingData.id,
-                    floatingData.sourceRegion,
+                close.accepted = !floatingData || workbench.redockFloatingGroup(
+                    floatingId,
+                    region,
                     floatingData.sourceGroupId,
                     0,
                     0
@@ -1757,7 +1937,7 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     Repeater {
-                        model: floatingWindow.floatingData.tabs
+                        model: floatingWindow.floatingData ? floatingWindow.floatingData.tabs : []
                         delegate: Button {
                             required property var modelData
                             checkable: true
@@ -1765,19 +1945,19 @@ Item {
                             text: modelData.title
                             Accessible.name: modelData.title
                             onClicked: workbench.selectFloatingItem(
-                                floatingWindow.floatingData.id, modelData.itemId
+                                floatingWindow.floatingId, modelData.itemId
                             )
                         }
                     }
                     Item { Layout.fillWidth: true }
                     Button {
-                        objectName: "dock-back-floating-" + floatingWindow.floatingData.id
+                        objectName: "dock-back-floating-" + floatingWindow.floatingId
                         text: "Dock Back"
                         Accessible.name: "Dock floating group back into " +
-                                         floatingWindow.floatingData.sourceRegion
+                                         floatingWindow.region
                         onClicked: workbench.redockFloatingGroup(
-                            floatingWindow.floatingData.id,
-                            floatingWindow.floatingData.sourceRegion,
+                            floatingWindow.floatingId,
+                            floatingWindow.region,
                             floatingWindow.floatingData.sourceGroupId,
                             0,
                             0
@@ -1785,13 +1965,81 @@ Item {
                     }
                 }
                 Label {
+                    visible: !window.contentDelegate
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     wrapMode: Text.Wrap
-                    Accessible.name: floatingWindow.floatingData.activeTitle + " content"
-                    text: floatingWindow.floatingData.activeContent
+                    Accessible.name: floatingWindow.title + " content"
+                    text: floatingWindow.floatingData ? floatingWindow.floatingData.activeContent : ""
+                }
+                DockContentLoader {
+                    visible: !!window.contentDelegate
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentDelegate: window.contentDelegate
+                    itemId: floatingWindow.floatingData ? floatingWindow.floatingData.activeItemId : ""
+                    itemData: floatingWindow.floatingData ? floatingWindow.floatingData.activeItem : null
+                    region: floatingWindow.region
+                    groupId: floatingWindow.floatingData ? floatingWindow.floatingData.groupId : ""
+                }
+            }
+        }
+    }
+
+    Component {
+        id: sidebarGroupTitleComponent
+        Item {
+            id: sidebarTitle
+            property var nodeData
+            property string region: "sidebar"
+            property string groupId: ""
+            property real targetWidth: 0
+            property real targetHeight: 0
+            property bool groupLocked: false
+
+            Label {
+                anchors.left: parent.left
+                anchors.leftMargin: 20
+                anchors.right: actions.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: sidebarTitle.nodeData && sidebarTitle.nodeData.activeTitle
+                      ? sidebarTitle.nodeData.activeTitle.toUpperCase() : window.primarySidebarTitle
+                color: window.headingTextColor
+                font.pixelSize: 11
+                elide: Text.ElideRight
+            }
+            GroupDragArea {
+                anchors.fill: parent
+                anchors.rightMargin: actions.width
+                objectName: "drag-group-sidebar-" + sidebarTitle.groupId
+                region: sidebarTitle.region
+                groupId: sidebarTitle.groupId
+                title: sidebarTitle.nodeData ? sidebarTitle.nodeData.activeTitle || "" : ""
+                canDrag: !!(sidebarTitle.nodeData && sidebarTitle.nodeData.tabs && sidebarTitle.nodeData.tabs.length > 0)
+            }
+            ToolButton {
+                id: actions
+                anchors.right: parent.right
+                anchors.rightMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                width: 24
+                height: 24
+                text: "⋯"
+                Accessible.name: qsTr("Sidebar actions")
+                onClicked: sidebarActions.open()
+                Menu {
+                    id: sidebarActions
+                    MenuItem {
+                        text: qsTr("New View Tab")
+                        enabled: !sidebarTitle.groupLocked
+                        onTriggered: workbench.addRegionGroupItem("sidebar", sidebarTitle.groupId, "", qsTr("New View"))
+                    }
+                    MenuItem {
+                        text: qsTr("Hide Primary Side Bar")
+                        onTriggered: workbench.setRegionVisible("sidebar", false)
+                    }
                 }
             }
         }
@@ -1810,11 +2058,30 @@ Item {
             property real targetHeight: 0
             property bool groupLocked: false
             property real tabWidth: region === "editor" ? 220 : 120
+            readonly property bool activeGroup: region !== "editor" || !workbench || groupId === (
+                workbench.maximizedEditorGroupId ||
+                (window.nodeContainsGroup(window.editorTree, dockDragState.focusedEditorGroupId)
+                 ? dockDragState.focusedEditorGroupId : workbench.editorGroupId))
+            readonly property var tabs: nodeData && nodeData.tabs ? nodeData.tabs : []
+            readonly property string tabOrder: JSON.stringify(tabs.map(tab => tab.itemId))
             property string activeItemId: nodeData && nodeData.activeItemId
                                          ? nodeData.activeItemId : ""
             property bool overflowRequired: false
             Accessible.name: region + " tabs"
             Accessible.role: Accessible.PageTabList
+            Rectangle {
+                anchors.fill: parent
+                visible: !!window.tabAppearance
+                color: window.tabAppearance && horizontalStrip.region === "editor"
+                       ? window.tabAppearance.background : window.panelBackgroundColor
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: window.splitterColor
+                }
+            }
             function updateOverflowState() {
                 const buttonWidth = horizontalOverflowButton.visible
                                     ? horizontalOverflowButton.width : 0
@@ -1828,21 +2095,14 @@ Item {
                 horizontalWheelScroll.stop()
                 if (!horizontalStrip.nodeData || !horizontalStrip.nodeData.tabs)
                     return
-                let tabIndex = -1
-                for (let i = 0; i < horizontalStrip.nodeData.tabs.length; ++i) {
-                    if (JSON.parse(horizontalStrip.nodeData.tabs[i]).itemId === itemId) {
-                        tabIndex = i
-                        break
-                    }
-                }
-                if (tabIndex < 0)
+                const index = tabs.findIndex(tab => tab.itemId === itemId)
+                const row = index < 0 ? null : horizontalGroupTabs.itemAt(index)
+                if (!row)
                     return
-                const position = tabIndex * (horizontalStrip.tabWidth + window.metrics.horizontalTabSpacing)
-                if (position < horizontalTabsViewport.contentX)
-                    horizontalTabsViewport.contentX = position
-                else if (position + horizontalStrip.tabWidth >
-                         horizontalTabsViewport.contentX + horizontalTabsViewport.width)
-                    horizontalTabsViewport.contentX = position + horizontalStrip.tabWidth - horizontalTabsViewport.width
+                if (row.x < horizontalTabsViewport.contentX)
+                    horizontalTabsViewport.contentX = row.x
+                else if (row.x + row.width > horizontalTabsViewport.contentX + horizontalTabsViewport.width)
+                    horizontalTabsViewport.contentX = row.x + row.width - horizontalTabsViewport.width
             }
             property string pendingVisibleItemId: ""
             function scheduleActiveTabReveal() {
@@ -1914,13 +2174,13 @@ Item {
                         spacing: window.metrics.horizontalTabSpacing
                         Repeater {
                             id: horizontalGroupTabs
-                            model: horizontalStrip.nodeData ? horizontalStrip.nodeData.tabs : []
+                            model: JSON.parse(horizontalStrip.tabOrder)
                             delegate: Item {
                                 id: horizontalTabDelegate
                                 required property string modelData
                                 required property int index
-                                property var tabData: JSON.parse(modelData)
-                                implicitWidth: horizontalStrip.tabWidth
+                                property var tabData: horizontalStrip.tabs[index] || ({})
+                                implicitWidth: window.tabAppearance ? tab.fittedWidth : horizontalStrip.tabWidth
                                 Layout.preferredWidth: implicitWidth
                                 Layout.fillHeight: true
                                 DockTab {
@@ -1937,6 +2197,9 @@ Item {
                                     allowedTargets: tabData.allowedTargets
                                     splitMode: tabData.splitMode
                                     metrics: window.metrics
+                                    appearance: window.tabAppearance
+                                    activeGroup: horizontalStrip.activeGroup
+                                    focusTracked: !!window.tabAppearance
                                     closeBehavior: tabData.closeBehavior
                                     selected: tabData.selected
                                     closable: tabData.closable
@@ -1946,7 +2209,7 @@ Item {
                                     dragState: dockDragState
                                     dropTargets: dockDragState.dockRegionTargets
                                     groupTargets: dockDragState.regionGroupTargets
-                                    maximumTabWidth: horizontalStrip.tabWidth
+                                    maximumTabWidth: window.tabAppearance ? Infinity : horizontalStrip.tabWidth
                                 }
                             }
                         }
@@ -1974,7 +2237,7 @@ Item {
                         id: horizontalWheelScroll
                         target: horizontalTabsViewport
                         property: "contentX"
-                        duration: 110
+                         duration: window.systemReducedMotion ? 0 : 110
                         easing.type: Easing.OutCubic
                     }
                     DragHandler {
@@ -1988,6 +2251,17 @@ Item {
                             horizontalTabsViewport.contentX = horizontalTabsViewport.clampContentX(
                                 horizontalTabsViewport.touchStartContentX - translation.x
                             )
+                    }
+                    GroupDragArea {
+                        visible: window.dragGroupsFromTabStrip
+                        x: Math.max(0, horizontalTabsViewport.contentWidth - horizontalTabsViewport.contentX)
+                        width: Math.max(0, parent.width - x)
+                        height: parent.height
+                        canDrag: width > 0 && horizontalStrip.tabs.length > 0
+                        objectName: window.dragGroupsFromTabStrip ? "drag-group-" + region + "-" + groupId : ""
+                        region: horizontalStrip.region
+                        groupId: horizontalStrip.groupId
+                        title: horizontalStrip.nodeData ? horizontalStrip.nodeData.activeTitle || "" : ""
                     }
                 }
                 ToolButton {
@@ -2008,11 +2282,11 @@ Item {
                         id: horizontalTabOverflowMenu
                         objectName: "tab-overflow-menu-" + horizontalStrip.region + "-" + horizontalStrip.groupId
                         Repeater {
-                            model: horizontalStrip.nodeData ? horizontalStrip.nodeData.tabs : []
+                            model: JSON.parse(horizontalStrip.tabOrder)
                             delegate: MenuItem {
                                 required property string modelData
                                 required property int index
-                                property var tabData: JSON.parse(modelData)
+                                property var tabData: horizontalStrip.tabs[index] || ({})
                                 objectName: "tab-overflow-item-" + horizontalStrip.region + "-" +
                                             horizontalStrip.groupId + "-" + tabData.itemId
                                 text: (tabData.pinned ? "● " : "") + tabData.title
@@ -2061,6 +2335,7 @@ Item {
                     id: horizontalAddTabButton
                     objectName: "add-tab-" + horizontalStrip.region + "-" + horizontalStrip.groupId
                     text: "+"
+                    Layout.preferredWidth: window.tabAppearance ? 28 : -1
                     Layout.fillHeight: true
                     Accessible.name: "Add tab to " + horizontalStrip.region + " group"
                     Accessible.description: horizontalStrip.groupLocked
@@ -2086,6 +2361,9 @@ Item {
             property real targetHeight: 0
             property bool groupLocked: false
             property real maxTabViewportHeight: 320
+            readonly property real groupControlHeight: window.tabAppearance ? 26 : 0
+            readonly property var tabs: nodeData && nodeData.tabs ? nodeData.tabs : []
+            readonly property string tabOrder: JSON.stringify(tabs.map(tab => tab.itemId))
             property string activeItemId: nodeData && nodeData.activeItemId
                                          ? nodeData.activeItemId : ""
             property bool overflowRequired: false
@@ -2176,12 +2454,12 @@ Item {
                     spacing: window.metrics.verticalTabSpacing
                     Repeater {
                         id: verticalGroupTabs
-                        model: verticalStrip.nodeData ? verticalStrip.nodeData.tabs : []
+                        model: JSON.parse(verticalStrip.tabOrder)
                         delegate: Item {
                             id: verticalTabDelegate
                             required property string modelData
                             required property int index
-                            property var tabData: JSON.parse(modelData)
+                            property var tabData: verticalStrip.tabs[index] || ({})
                             property Item tabItem: tab
                             Layout.fillWidth: true
                             implicitHeight: tab.implicitHeight
@@ -2200,6 +2478,7 @@ Item {
                                 allowedTargets: tabData.allowedTargets
                                 splitMode: tabData.splitMode
                                 metrics: window.metrics
+                                appearance: window.tabAppearance
                                 closeBehavior: tabData.closeBehavior
                                 selected: tabData.selected
                                 closable: tabData.closable
@@ -2218,7 +2497,7 @@ Item {
                     target: null
                     onWheel: function(event) {
                         const delta = event.pixelDelta.y !== 0
-                                      ? event.pixelDelta.y * 0.6 : event.angleDelta.y * 0.2
+                                      ? event.pixelDelta.y * 0.6 : event.angleDelta.y * 0.15
                         verticalWheelScroll.stop()
                         verticalWheelScroll.from = verticalTabsViewport.contentY
                         verticalWheelScroll.to = verticalTabsViewport.clampContentY(
@@ -2232,7 +2511,7 @@ Item {
                     id: verticalWheelScroll
                     target: verticalTabsViewport
                     property: "contentY"
-                    duration: 110
+                     duration: window.systemReducedMotion ? 0 : 110
                     easing.type: Easing.OutCubic
                 }
                 DragHandler {
@@ -2266,11 +2545,11 @@ Item {
                     id: verticalTabOverflowMenu
                     objectName: "tab-overflow-menu-" + verticalStrip.region + "-" + verticalStrip.groupId
                     Repeater {
-                        model: verticalStrip.nodeData ? verticalStrip.nodeData.tabs : []
+                        model: JSON.parse(verticalStrip.tabOrder)
                         delegate: MenuItem {
                             required property string modelData
                             required property int index
-                            property var tabData: JSON.parse(modelData)
+                            property var tabData: verticalStrip.tabs[index] || ({})
                             objectName: "tab-overflow-item-" + verticalStrip.region + "-" +
                                         verticalStrip.groupId + "-" + tabData.itemId
                             text: tabData.title
@@ -2298,57 +2577,70 @@ Item {
                     )
                 }
             }
-            ToolButton {
-                objectName: "add-tab-" + verticalStrip.region + "-" + verticalStrip.groupId
+            GridLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: window.metrics.addTabButtonHeight
-                text: "+"
-                Accessible.name: "Add tab to " + verticalStrip.region + " group"
-                Accessible.description: verticalStrip.groupLocked
-                                         ? "Group locked; new dock items cannot be added"
-                                         : "Add a new dock tab to this group"
-                ToolTip.visible: hovered
-                ToolTip.text: verticalStrip.groupLocked ? "Group is locked" : "Add a tab"
-                onClicked: verticalAddTabMenu.popup()
-            }
-            Item {
-                objectName: "drag-group-" + verticalStrip.region + "-" + verticalStrip.groupId
-                Layout.fillWidth: true
-                Layout.preferredHeight: 40
-                Accessible.name: "Drag " + verticalStrip.region + " group"
-                Label {
-                    anchors.centerIn: parent
-                    text: "⋮"
-                    color: window.tabIconTextColor
+                columns: window.tabAppearance ? 3 : 1
+                rowSpacing: verticalStrip.spacing
+                columnSpacing: 0
+                Item { visible: !!window.tabAppearance; Layout.fillWidth: true }
+                ToolButton {
+                    objectName: "add-tab-" + verticalStrip.region + "-" + verticalStrip.groupId
+                    Layout.fillWidth: !window.tabAppearance
+                    Layout.preferredWidth: window.tabAppearance ? 28 : -1
+                    Layout.preferredHeight: window.tabAppearance ? verticalStrip.groupControlHeight
+                                                                 : window.metrics.addTabButtonHeight
+                    text: "+"
+                    Accessible.name: "Add tab to " + verticalStrip.region + " group"
+                    Accessible.description: verticalStrip.groupLocked
+                                             ? "Group locked; new dock items cannot be added"
+                                             : "Add a new dock tab to this group"
+                    ToolTip.visible: hovered
+                    ToolTip.text: verticalStrip.groupLocked ? "Group is locked" : "Add a tab"
+                    onClicked: verticalAddTabMenu.popup()
                 }
-                DragHandler {
-                    target: null
-                    acceptedButtons: Qt.LeftButton
-                    cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                    onCanceled: dockDragState.cancelDrag()
-                    onCentroidChanged: {
-                        if (active) {
-                            dockDragState.sceneX = centroid.scenePosition.x
-                            dockDragState.sceneY = centroid.scenePosition.y
-                        }
+                Item {
+                    objectName: "drag-group-" + verticalStrip.region + "-" + verticalStrip.groupId
+                    Layout.fillWidth: !window.tabAppearance
+                    Layout.preferredWidth: window.tabAppearance ? 32 : -1
+                    Layout.preferredHeight: window.tabAppearance ? verticalStrip.groupControlHeight : 40
+                    Accessible.name: "Drag " + verticalStrip.region + " group"
+                    Label {
+                        anchors.centerIn: parent
+                        text: window.tabAppearance ? "⋯" : "⋮"
+                        color: window.tabIconTextColor
                     }
-                    onActiveChanged: {
-                        if (active) {
-                            dockDragState.beginGroupDrag(
+                    HoverHandler { id: sidebarHandleHover }
+                    ToolTip.visible: !!window.tabAppearance && sidebarHandleHover.hovered
+                    ToolTip.text: qsTr("Drag dock group")
+                    DragHandler {
+                        target: null
+                        acceptedButtons: Qt.LeftButton
+                        cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        onCanceled: dockDragState.cancelDrag()
+                        onCentroidChanged: {
+                            if (active) {
+                                dockDragState.sceneX = centroid.scenePosition.x
+                                dockDragState.sceneY = centroid.scenePosition.y
+                            }
+                        }
+                        onActiveChanged: {
+                            if (active) {
+                                dockDragState.beginGroupDrag(
+                                    verticalStrip.region,
+                                    verticalStrip.groupId,
+                                    verticalStrip.nodeData && verticalStrip.nodeData.activeTitle
+                                        ? verticalStrip.nodeData.activeTitle : verticalStrip.groupId,
+                                    centroid.scenePosition.x,
+                                    centroid.scenePosition.y
+                                )
+                                return
+                            }
+                            dockDragState.dropGroup(
                                 verticalStrip.region,
                                 verticalStrip.groupId,
-                                verticalStrip.nodeData && verticalStrip.nodeData.activeTitle
-                                    ? verticalStrip.nodeData.activeTitle : verticalStrip.groupId,
-                                centroid.scenePosition.x,
-                                centroid.scenePosition.y
+                                centroid.scenePosition
                             )
-                            return
                         }
-                        dockDragState.dropGroup(
-                            verticalStrip.region,
-                            verticalStrip.groupId,
-                            centroid.scenePosition
-                        )
                     }
                 }
             }
@@ -2363,18 +2655,13 @@ Item {
             property var nodeData: null
             property string region: "editor"
             orientation: nodeData && nodeData.orientation === "horizontal" ? Qt.Horizontal : Qt.Vertical
-            handle: Rectangle {
+            handle: SplitterHandle {
                 objectName: "splitter-handle-" + editorSplit.region + "-" +
-                            (editorSplit.nodeData ? editorSplit.nodeData.id : "")
+                             (editorSplit.nodeData ? editorSplit.nodeData.id : "")
+                orientation: editorSplit.orientation
                 implicitWidth: window.metrics.nestedSplitterThickness
                 implicitHeight: window.metrics.nestedSplitterThickness
-                color: SplitHandle.pressed ? window.focusAccentColor : splitterHover.hovered ? window.splitterHoverColor : window.splitterColor
                 Accessible.name: editorSplit.region + " group splitter"
-                Accessible.role: Accessible.Splitter
-                HoverHandler {
-                    id: splitterHover
-                    cursorShape: editorSplit.orientation === Qt.Horizontal ? Qt.SizeHorCursor : Qt.SizeVerCursor
-                }
             }
 
             onResizingChanged: {
@@ -2399,21 +2686,24 @@ Item {
 
             Repeater {
                 id: splitChildren
-                model: editorSplit.nodeData ? editorSplit.nodeData.children : []
+                model: editorSplit.nodeData && editorSplit.nodeData.type === "split"
+                       ? editorSplit.nodeData.children.length : 0
                 delegate: Loader {
-                    required property string modelData
                     required property int index
-                    property var childNode: JSON.parse(modelData)
+                    property var childNode: editorSplit.nodeData && editorSplit.nodeData.children
+                                            ? editorSplit.nodeData.children[index] : null
+                    property real ratio: editorSplit.nodeData && editorSplit.nodeData.sizes
+                                         ? editorSplit.nodeData.sizes[index] || 0 : 0
                     property string region: editorSplit.region
                     visible: region !== "editor" || !workbench || !workbench.maximizedEditorGroupId ||
                              window.nodeContainsGroup(childNode, workbench.maximizedEditorGroupId)
                     sourceComponent: editorNodeComponent
                     SplitView.preferredWidth: editorSplit.orientation === Qt.Horizontal
-                                              ? editorSplit.width * editorSplit.nodeData.sizes[index] : -1
+                                              ? editorSplit.width * ratio : -1
                     SplitView.preferredHeight: editorSplit.orientation === Qt.Vertical
-                                               ? editorSplit.height * editorSplit.nodeData.sizes[index] : -1
-                    SplitView.minimumWidth: Math.max(120, childNode.minimumWidth)
-                    SplitView.minimumHeight: Math.max(100, childNode.minimumHeight)
+                                               ? editorSplit.height * ratio : -1
+                    SplitView.minimumWidth: childNode ? Math.max(120, childNode.minimumWidth) : 120
+                    SplitView.minimumHeight: childNode ? Math.max(100, childNode.minimumHeight) : 100
                     SplitView.fillWidth: editorSplit.orientation === Qt.Vertical || index === splitChildren.count - 1
                     SplitView.fillHeight: editorSplit.orientation === Qt.Horizontal || index === splitChildren.count - 1
                     onLoaded: { item.region = region; item.nodeData = childNode }

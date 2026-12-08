@@ -29,6 +29,91 @@ class WorkbenchModelTests(unittest.TestCase):
     def setUp(self):
         self.workbench = full_workbench()
 
+    def test_saved_extents_are_preferences_and_floating_ids_remain_reserved(self):
+        model = self.workbench
+        self.assertTrue(model.addDockItemFromJson(
+            "sidebar", "main", json.dumps({"id": "wide", "title": "Wide", "min_width": 400})
+        ))
+        self.assertLess(model.sidebarWidth, model.sidebarMinimumWidth)
+        self.assertTrue(model.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False))
+        group_id = model._layouts["editor"]._find_item_group("readme").id
+        floating_id = model.detachRegionGroup("editor", group_id, 80, 90)
+        self.assertTrue(floating_id)
+        self.assertFalse(model.addRegionGroupItem("sidebar", "main", "readme", "Duplicate"))
+        self.assertFalse(model.addDockItemFromJson("editor", "main", '{"id":"readme","title":"Duplicate"}'))
+        self.assertFalse(model.addRegionGroupItemBeside("editor", "main", "readme", "Duplicate"))
+        snapshot = model.serializeLayout()
+        restored = full_workbench()
+        self.assertTrue(restored.restoreLayout(snapshot))
+        self.assertEqual(restored.serializeLayout(), snapshot)
+
+    def test_restore_notifies_only_after_commit_and_notifies_on_geometry_changes(self):
+        model = self.workbench
+        split = model.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
+        group_id = model._layouts["editor"]._find_item_group("readme").id
+        model.setRegionSize("sidebar", 340)
+        model.setRegionVisible("sidebar", False)
+        floating_id = model.detachRegionGroup("editor", group_id, 80, 90)
+        snapshot = model.serializeLayout()
+        restored = full_workbench()
+        seen = []
+        restored.floatingGroupsChanged.connect(lambda: seen.append(restored.serializeLayout()))
+        layout_changes = QSignalSpy(restored.layoutChanged)
+        self.assertTrue(restored.restoreLayout(snapshot))
+        self.assertEqual(seen, [snapshot])
+        self.assertEqual(layout_changes.count(), 1)
+        restored.setFloatingGroupBounds(floating_id, 100, 110, 700, 500)
+        self.assertEqual(layout_changes.count(), 2)
+
+        layout_changes = QSignalSpy(model.layoutChanged)
+        self.assertTrue(model.redockFloatingGroup(floating_id, "editor", "main"))
+        new_split = model._layouts["editor"].root.id
+        self.assertNotEqual(new_split, split)
+        model.setRegionSplitSizes("editor", new_split, "[0.6, 0.4]")
+        self.assertEqual(layout_changes.count(), 2)
+
+    def test_failed_commands_and_close_veto_leave_state_unchanged(self):
+        model = self.workbench
+        self.assertTrue(model.setItemVisible("editor", "welcome", False))
+        before = model.serializeLayout()
+        self.assertFalse(model.selectRegionGroupItem("editor", "missing", "welcome"))
+        self.assertFalse(model.addDockItemFromJson(
+            "editor", "main", '{"id":"bad","title":"Bad","metadata":{"number":1e999}}'
+        ))
+        state = json.loads(before)
+        state["version"] = 15.0
+        self.assertFalse(model.restoreLayout(json.dumps(state)))
+        self.assertEqual(model.serializeLayout(), before)
+        self.assertTrue(model.addRegionGroupItem("editor", "main", "extra", "Extra"))
+        self.assertTrue(model.moveRegionGroupItem("editor", "main", "readme", 1))
+        self.assertEqual([tab["itemId"] for tab in model.tabRows("editor")], ["extra", "readme"])
+        self.assertTrue(model.setItemPinned("editor", "main", "readme", True))
+        before = model.serializeLayout()
+        self.assertFalse(model.dropRegionGroupItem("editor", "main", "readme", "extra", True))
+        self.assertEqual(model.serializeLayout(), before)
+
+        protected = WorkbenchModel(features=WorkbenchFeatures.all_enabled(), can_close=lambda region, item: False)
+        self.assertTrue(protected.restoreLayout(before))
+        self.assertFalse(protected.closeOtherRegionGroupItems("editor", "main", "readme"))
+        self.assertEqual(protected.serializeLayout(), before)
+
+    def test_nested_render_data_contains_structured_children_and_stays_small(self):
+        model = WorkbenchModel(features=WorkbenchFeatures(center_editor=True))
+        for index in range(19):
+            self.assertTrue(model.addRegionGroupItem("editor", "main", "tab-{}".format(index), "Tab"))
+        for index in range(18):
+            self.assertTrue(model.splitRegionGroup(
+                "editor", "main", "tab-{}".format(index), "main", "horizontal", True,
+            ))
+        payload = model.editorTreeJson
+        self.assertLess(len(payload), 40_000)
+        node = json.loads(payload)
+        for _ in range(18):
+            self.assertEqual(node["type"], "split")
+            self.assertIsInstance(node["children"][0]["tabs"][0], dict)
+            node = node["children"][1]
+        self.assertEqual(node["id"], "main")
+
     def test_center_left_right_and_panel_features_are_independent(self):
         disabled = WorkbenchModel()
         self.assertFalse(disabled.centerEditorEnabled)

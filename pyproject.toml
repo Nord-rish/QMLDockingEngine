@@ -24,10 +24,12 @@ include = ["qml_docking_engine*"]
 [tool.setuptools.package-data]
 qml_docking_engine = [
     "Main.qml",
+    "MinimalWindow.qml",
     "DemoWindow.qml",
     "DockingSurface.qml",
     "DockTab.qml",
     "DockLayoutView.qml",
+    "DockContentLoader.qml",
     "TabStripScrollBar.qml",
     "qmldir",
 ]

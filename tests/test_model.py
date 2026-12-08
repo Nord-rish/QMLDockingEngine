@@ -426,11 +426,18 @@ class DockLayoutTests(unittest.TestCase):
     def test_resize_rejects_invalid_sizes_without_mutation(self):
         split_id = self.layout.split_group("main", "search", "right")
         before = self.layout.to_json()
-        for sizes, extent in (([0.2], None), ([0, 1], None), ([True, 1], None), ([0.5, 0.5], 0)):
+        for sizes, extent in (([0.2], None), ([0, 1], None), ([True, 1], None),
+                              ([0.5, 0.5], 0), ([1e308, 1e-308], None)):
             with self.subTest(sizes=sizes, extent=extent):
                 with self.assertRaises(LayoutError):
                     self.layout.resize_split(split_id, sizes, extent)
                 self.assertEqual(self.layout.to_json(), before)
+
+    def test_invalid_metadata_is_rejected_before_installing_a_tab(self):
+        before = self.layout.to_json()
+        with self.assertRaises(LayoutError):
+            self.layout.add_item(DockItem("invalid", "Invalid", metadata={"number": float("inf")}), "main")
+        self.assertEqual(self.layout.to_json(), before)
 
     def test_remove_last_root_item_leaves_a_reusable_empty_group(self):
         self.layout.remove_item("search")
