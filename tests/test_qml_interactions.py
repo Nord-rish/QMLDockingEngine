@@ -440,6 +440,9 @@ class QmlDockingInteractionTests(unittest.TestCase):
         self.assertTrue(overflow_button.isVisible())
         self.assertGreater(viewport.property("contentHeight"), viewport.height())
 
+        # Adding tabs selects and reveals the last tab. Start away from either
+        # end so the wheel probe measures movement rather than range clamping.
+        viewport.setProperty("contentY", (viewport.property("contentHeight") - viewport.height()) / 2)
         start_scroll = viewport.property("contentY")
         wheel_position = viewport.mapToScene(
             QPointF(viewport.width() / 2, viewport.height() / 2)

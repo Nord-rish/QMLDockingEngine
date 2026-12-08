@@ -28,6 +28,7 @@ qml_docking_engine = [
     "DemoWindow.qml",
     "DockingSurface.qml",
     "DockTab.qml",
+    "CloseDockIcon.qml",
     "DockLayoutView.qml",
     "DockContentLoader.qml",
     "TabStripScrollBar.qml",

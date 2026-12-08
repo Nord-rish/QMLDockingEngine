@@ -142,8 +142,9 @@ def create_editor_example() -> WorkbenchModel:
             ),
         ],
         "panel": [
-            ("problems", "PROBLEMS", "", "panel", "No issues in this sample layout."),
-            ("output", "OUTPUT", "", "output", "[docking] Workbench ready.\n[docking] Drag a tab here to dock it in the panel."),
+            ("problems", "Problems", "", "panel", "No issues in this sample layout."),
+            ("output", "Output", "", "output", "[docking] Workbench ready.\n[docking] Drag a tab here to dock it in the panel."),
+            ("terminal", "Terminal", "", "panel", "○  PS Docking Example>\n\nStatic sample content for this dock tab."),
         ],
         "secondary": [
             ("details", "Details", "", "outline", "SECONDARY SIDEBAR\n  Drop a tab here to move it."),
@@ -162,5 +163,6 @@ def create_editor_example() -> WorkbenchModel:
     workbench.setRegionSize("sidebar", 245)
     workbench.setPanelExtent("height", 190)
     workbench.setPanelAlignment("justify")
+    workbench.selectRegionGroupItem("panel", "main", "terminal")
     workbench.setResetLayoutSnapshot(workbench.serializeLayout())
     return workbench

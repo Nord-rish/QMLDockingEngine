@@ -19,7 +19,8 @@ ApplicationWindow {
     minimumHeight: dockingSurface.minimumHeight + titleBar.height + statusBar.height
 
     readonly property color chromeColor: "#181818"
-    readonly property color editorColor: "#1f1f1f"
+    readonly property color editorColor: "#131415"
+    readonly property color panelColor: "#191a1b"
     readonly property color borderColor: "#2b2b2b"
     readonly property color foreground: "#cccccc"
     readonly property color mutedColor: "#9d9d9d"
@@ -423,17 +424,20 @@ ApplicationWindow {
             presentation: hostWindow.dockingPresentation
             contentDelegate: demoContentDelegate
             controlsVisible: false
+            regionCloseButtonPlacements: ({panel: "bar"})
             sidebarTabRail: activityRail
             dragGroupsFromTabStrip: true
             splitterLineWidth: 1
+            regionCornerRadius: 8
+            regionGutterColor: hostWindow.chromeColor
             contentMargins: 0
             primarySidebarTitle: qsTr("EXPLORER")
             secondarySidebarTitle: qsTr("SECONDARY SIDE BAR")
             editorBackgroundColor: hostWindow.editorColor
-            panelBackgroundColor: hostWindow.chromeColor
-            sidebarBackgroundColor: hostWindow.chromeColor
+            panelBackgroundColor: hostWindow.panelColor
+            sidebarBackgroundColor: hostWindow.panelColor
             splitterColor: hostWindow.borderColor
-            splitterHoverColor: hostWindow.accentColor
+            splitterHoverColor: "#396780"
             focusAccentColor: hostWindow.accentColor
             accentColor: hostWindow.accentColor
             headingTextColor: hostWindow.foreground
@@ -453,7 +457,8 @@ ApplicationWindow {
                 hover: "#2b2b2b",
                 tabHover: hostWindow.editorColor,
                 listSelection: "#37373d",
-                stripHeight: region => region === "panel" ? 35 : dockingPresentation.metrics.tabStripHeight
+                connected: {surface: hostWindow.editorColor, strip: "#202122"},
+                stripHeight: () => dockingPresentation.compactMode ? 24 : 32
             })
         }
     }
@@ -571,28 +576,31 @@ ApplicationWindow {
     }
 
     // Frameless chrome retains native move and resize behavior.
-    Repeater {
-        model: [Qt.TopEdge, Qt.BottomEdge, Qt.LeftEdge, Qt.RightEdge,
-                Qt.TopEdge | Qt.LeftEdge, Qt.TopEdge | Qt.RightEdge,
-                Qt.BottomEdge | Qt.LeftEdge, Qt.BottomEdge | Qt.RightEdge]
-        delegate: MouseArea {
-            required property int modelData
-            parent: Overlay.overlay
-            readonly property bool leftEdge: Boolean(modelData & Qt.LeftEdge)
-            readonly property bool rightEdge: Boolean(modelData & Qt.RightEdge)
-            readonly property bool topEdge: Boolean(modelData & Qt.TopEdge)
-            readonly property bool bottomEdge: Boolean(modelData & Qt.BottomEdge)
-            readonly property bool corner: (leftEdge || rightEdge) && (topEdge || bottomEdge)
-            readonly property int edgeSize: 5
-            z: 0
-            enabled: hostWindow.visibility !== Window.Maximized
-            x: rightEdge ? parent.width - width : 0
-            y: bottomEdge ? parent.height - height : 0
-            width: leftEdge || rightEdge ? edgeSize : parent.width
-            height: topEdge || bottomEdge ? edgeSize : parent.height
-            cursorShape: corner ? (leftEdge === topEdge ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
-                                : leftEdge || rightEdge ? Qt.SizeHorCursor : Qt.SizeVerCursor
-            onPressed: hostWindow.startSystemResize(modelData)
+    Item {
+        parent: Overlay.overlay
+        anchors.fill: parent
+        enabled: hostWindow.visibility !== Window.Maximized
+
+        Repeater {
+            model: [Qt.TopEdge, Qt.BottomEdge, Qt.LeftEdge, Qt.RightEdge,
+                    Qt.TopEdge | Qt.LeftEdge, Qt.TopEdge | Qt.RightEdge,
+                    Qt.BottomEdge | Qt.LeftEdge, Qt.BottomEdge | Qt.RightEdge]
+            delegate: MouseArea {
+                required property int modelData
+                readonly property bool leftEdge: Boolean(modelData & Qt.LeftEdge)
+                readonly property bool rightEdge: Boolean(modelData & Qt.RightEdge)
+                readonly property bool topEdge: Boolean(modelData & Qt.TopEdge)
+                readonly property bool bottomEdge: Boolean(modelData & Qt.BottomEdge)
+                readonly property bool corner: (leftEdge || rightEdge) && (topEdge || bottomEdge)
+                readonly property int edgeSize: 5
+                x: rightEdge ? parent.width - width : 0
+                y: bottomEdge ? parent.height - height : 0
+                width: leftEdge || rightEdge ? edgeSize : parent.width
+                height: topEdge || bottomEdge ? edgeSize : parent.height
+                cursorShape: corner ? (leftEdge === topEdge ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
+                                    : leftEdge || rightEdge ? Qt.SizeHorCursor : Qt.SizeVerCursor
+                onPressed: hostWindow.startSystemResize(modelData)
+            }
         }
     }
 
@@ -693,7 +701,10 @@ ApplicationWindow {
             Component {
                 id: textPane
                 Label {
-                    padding: 14
+                    leftPadding: 12
+                    rightPadding: 12
+                    topPadding: pane.dockRegion === "panel" ? 26 : 14
+                    bottomPadding: 14
                     text: pane.dockItem ? pane.dockItem.content : qsTr("Drop a tab here")
                     color: hostWindow.foreground
                     font.family: hostWindow.monospace
@@ -706,15 +717,26 @@ ApplicationWindow {
                 id: documentContent
                 ColumnLayout {
                     spacing: 0
-                    Label {
+                    RowLayout {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 26
-                        leftPadding: 16
-                        text: pane.dockItem ? "Docking Example  ›  " + pane.dockItem.title : ""
-                        color: hostWindow.mutedColor
-                        font.pixelSize: 12
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
+                        Layout.preferredHeight: 22
+                        Layout.leftMargin: 16
+                        spacing: 5
+                        Label { text: qsTr("Docking Example"); color: hostWindow.mutedColor; font.pixelSize: 13 }
+                        Label { text: "›"; color: hostWindow.mutedColor; font.pixelSize: 16 }
+                        Label {
+                            visible: text !== ""
+                            text: pane.dockItem ? pane.dockItem.icon : ""
+                            color: pane.dockItemId === "layout" ? "#e8ab53" : "#519aba"
+                            font.pixelSize: 16
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: pane.dockItem ? pane.dockItem.title : ""
+                            color: hostWindow.mutedColor
+                            font.pixelSize: 13
+                            elide: Text.ElideRight
+                        }
                     }
                     Basic.ScrollView {
                         id: scroll
@@ -727,7 +749,7 @@ ApplicationWindow {
                             objectName: "editor-example-document-" + pane.dockItemId
                             leftPadding: 64
                             rightPadding: 18
-                            topPadding: 6
+                            topPadding: 2
                             font.family: hostWindow.monospace
                             font.pixelSize: 14
                             color: hostWindow.foreground

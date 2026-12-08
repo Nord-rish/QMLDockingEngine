@@ -132,6 +132,22 @@ from the unoccupied strip space and `sidebarTabRail` supplies a host rail with
 the primary sidebar's groups and tab interaction state. These settings are
 opt-in; the supplied default chrome remains available.
 
+## Tab close button placement
+
+Use `closeButtonPlacement: "tab"` or `"bar"` on `DockLayoutView` and
+`groupCloseButtonPlacements: ({"main": "bar"})` to override a group. The generic
+view defaults to `"none"`, which hides the button and leaves Ctrl+W available.
+
+On `DockingSurface`, use `regionCloseButtonPlacements: ({panel: "bar"})` and
+`groupCloseButtonPlacements: ({panel: {"main": "tab"}})`. A group override wins
+over its region setting. The workbench retains its usual placement when no
+override is set. The editor example uses `"bar"` for the panel; its icon-only
+sidebar rail can show a bar button in the sidebar header.
+
+The bar button closes the selected tab in that group. It uses the same close
+policy as an inline button, including workbench hide behavior and host vetoes.
+Placement is presentation configuration and is not stored in snapshots.
+
 ## Content delegate lifetime
 
 | Surface | Properties to declare on the delegate root |

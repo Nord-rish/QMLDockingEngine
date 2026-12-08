@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 
 Item {
     id: root
@@ -32,18 +33,21 @@ Item {
     property var appearance: null
     property Item tabStripArea: null
     property bool iconOnly: false
+    property bool inlineCloseVisible: !root.themed || root.region !== "panel"
     property bool showSelection: selected
     property bool activeGroup: true
+    property bool previousTabSelected: false
     property bool focusTracked: false
     readonly property bool themed: !!appearance
     readonly property bool hot: hover.hovered || tabButton.visualFocus
     readonly property bool sidebarTab: region === "sidebar"
-    readonly property bool hasLabelIcon: icon !== "" && region !== "panel"
-    readonly property real labelInset: region === "panel" ? 10 : metrics.tabButtonHorizontalPadding
-    readonly property real actionWidth: region === "editor" && closeBehavior !== "none" ? metrics.tabActionButtonWidth : 0
-    readonly property real fittedWidth: region === "panel" ? Math.ceil(labelMetrics.advanceWidth) + 20
-                      : Math.max(120, Math.ceil(labelMetrics.advanceWidth) + labelInset + (hasLabelIcon ? 22 : 0) +
-                                 (actionWidth || 10))
+    readonly property bool connectedTab: themed && !iconOnly && !sidebarTab && !!appearance.connected
+    readonly property color connectedSurface: connectedTab ? appearance.connected.surface : "transparent"
+    readonly property bool hasLabelIcon: icon !== "" && (connectedTab || region !== "panel")
+    readonly property real labelInset: connectedTab ? 16 : region === "panel" ? 10 : metrics.tabButtonHorizontalPadding
+    readonly property real actionWidth: inlineCloseVisible && closeBehavior !== "none" ? metrics.tabActionButtonWidth : 0
+    readonly property real fittedWidth: Math.ceil(labelMetrics.advanceWidth) + labelInset + (hasLabelIcon ? 22 : 0) +
+                                        (connectedTab ? (actionWidth ? actionWidth + 4 : labelInset) : actionWidth || 10)
     signal tabSelected()
 
     implicitWidth: Math.min(tabLayout.implicitWidth, maximumTabWidth)
@@ -62,7 +66,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        visible: root.themed && !root.iconOnly
+        visible: root.themed && !root.iconOnly && !root.connectedTab
         color: !root.themed ? "transparent" : root.sidebarTab
                ? root.selected ? root.appearance.listSelection : root.hot ? root.appearance.hover : "transparent"
                : root.region === "panel" ? "transparent"
@@ -102,6 +106,67 @@ Item {
             visible: root.selected && root.region === "panel"
             color: root.themed ? root.appearance.accent : "transparent"
         }
+    }
+
+    Rectangle {
+        objectName: "dock-" + root.region + "-tab-cap-" + root.itemId
+        anchors.fill: parent
+        visible: root.connectedTab && root.selected
+        color: root.connectedSurface
+        border.color: root.themed ? root.appearance.border : "transparent"
+        topLeftRadius: 7
+        topRightRadius: 7
+        bottomLeftRadius: 0
+        bottomRightRadius: 0
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 7
+            color: parent.color
+        }
+        TabShoulder {
+            anchors.right: parent.left
+            anchors.bottom: parent.bottom
+            visible: root.index > 0
+        }
+        TabShoulder {
+            anchors.left: parent.right
+            anchors.bottom: parent.bottom
+            transform: Scale { origin.x: 3.5; xScale: -1 }
+        }
+    }
+
+    component TabShoulder: Item {
+        width: 7
+        height: 7
+        Shape {
+            anchors.fill: parent
+            ShapePath {
+                strokeWidth: -1
+                fillColor: root.connectedSurface
+                startX: 0; startY: 7
+                PathArc { x: 7; y: 0; radiusX: 7; radiusY: 7; direction: PathArc.Counterclockwise }
+                PathLine { x: 7; y: 7 }
+                PathLine { x: 0; y: 7 }
+            }
+            ShapePath {
+                strokeColor: root.themed ? root.appearance.border : "transparent"
+                strokeWidth: 1
+                fillColor: "transparent"
+                startX: 0; startY: 6.5
+                PathArc { x: 6.5; y: 0; radiusX: 6.5; radiusY: 6.5; direction: PathArc.Counterclockwise }
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        height: 16
+        width: 1
+        visible: root.connectedTab && root.index > 0 && !root.selected && !root.previousTabSelected
+        color: root.themed ? root.appearance.border : "transparent"
     }
 
     DragHandler {
@@ -466,10 +531,12 @@ Item {
             Layout.preferredHeight: root.iconOnly ? root.height : root.themed && !root.sidebarTab
                                     ? root.appearance.stripHeight(root.region) : root.metrics.tabButtonHeight
             leftPadding: root.iconOnly ? 0 : root.themed ? root.labelInset : root.metrics.tabButtonHorizontalPadding
-            rightPadding: root.iconOnly ? 0 : root.themed ? (root.actionWidth ? 0 : 10) : root.metrics.tabButtonHorizontalPadding
+            rightPadding: root.iconOnly ? 0 : root.connectedTab ? (root.actionWidth ? 0 : root.labelInset)
+                        : root.themed ? (root.actionWidth ? 0 : 10) : root.metrics.tabButtonHorizontalPadding
             text: root.iconOnly ? "" : root.themed ? root.title
                   : root.icon ? root.icon + "  " + root.title : root.title
-            font.pixelSize: root.themed && root.region === "panel" ? 11 : root.metrics.tabButtonFontSize
+            font.pixelSize: root.themed && !root.connectedTab && root.region === "panel" ? 11 : root.metrics.tabButtonFontSize
+            font.weight: root.connectedTab && root.selected ? Font.DemiBold : Font.Normal
             ToolTip.text: root.title
             ToolTip.visible: root.iconOnly && hovered
             ToolTip.delay: 500
@@ -503,7 +570,7 @@ Item {
                     text: tabButton.text
                     font: tabButton.font
                     color: !root.themed ? tabButton.palette.buttonText
-                           : root.selected && root.region === "editor" && root.activeGroup ? root.appearance.activeForeground
+                           : root.selected && (root.connectedTab || (root.region === "editor" && root.activeGroup)) ? root.appearance.activeForeground
                            : root.selected || root.sidebarTab ? root.appearance.foreground : root.appearance.inactiveForeground
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
@@ -646,19 +713,46 @@ Item {
             id: closeButton
             objectName: "close-tab-" + root.region + "-" + root.itemId
             Layout.preferredWidth: root.metrics.tabActionButtonWidth
-            Layout.preferredHeight: root.metrics.tabActionButtonHeight
+            Layout.preferredHeight: root.connectedTab ? 22 : root.metrics.tabActionButtonHeight
+            Layout.rightMargin: root.connectedTab ? 4 : 0
             Layout.alignment: Qt.AlignVCenter
             opacity: !root.themed || root.selected || root.hot || visualFocus ? 1 : 0
-            text: root.themed && root.pinned && !hovered ? "◆" : "×"
-            background: Rectangle {
+            text: root.themed && root.pinned && !hovered ? "◆" : ""
+            font.pixelSize: root.metrics.tabButtonFontSize
+            padding: root.connectedTab ? 0 : 4
+            contentItem: Item {
+                implicitWidth: 16
+                implicitHeight: 16
+
+                CloseDockIcon {
+                    anchors.centerIn: parent
+                    visible: closeButton.text === ""
+                    color: closeButton.palette.buttonText
+                }
+                Label {
+                    anchors.fill: parent
+                    visible: closeButton.text !== ""
+                    text: closeButton.text
+                    font: closeButton.font
+                    color: closeButton.palette.buttonText
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+            background: Item {
                 implicitWidth: 22
                 implicitHeight: 22
-                radius: 4
-                color: closeButton.hovered || closeButton.visualFocus
-                       ? (root.themed ? root.appearance.hover : closeButton.palette.midlight) : "transparent"
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: root.connectedTab ? 22 : parent.width
+                    height: root.connectedTab ? 22 : parent.height
+                    radius: 4
+                    color: closeButton.hovered || closeButton.visualFocus
+                           ? (root.themed ? root.appearance.hover : closeButton.palette.midlight) : "transparent"
+                }
             }
             enabled: root.closable
-            visible: root.closeBehavior !== "none" && !root.iconOnly && (!root.themed || root.region !== "panel")
+            visible: root.closeBehavior !== "none" && !root.iconOnly && root.inlineCloseVisible
             Accessible.name: (root.closeBehavior === "hide" ? "Hide " : "Close ") + root.title
             ToolTip.visible: hovered
             ToolTip.text: root.closeBehavior === "hide"

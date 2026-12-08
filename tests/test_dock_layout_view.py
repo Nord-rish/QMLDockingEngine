@@ -35,6 +35,88 @@ class DockLayoutViewTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
 
+    def test_close_button_can_move_from_tab_to_end_of_bar(self):
+        layout = DockLayout()
+        layout.add_item(DockItem("protected", "Protected", close_behavior="none"), "main")
+        layout.add_item(DockItem("closable", "Closable"), "main")
+        adapter = DockLayoutAdapter(layout)
+        engine = QQmlApplicationEngine()
+        engine.addImportPath(str(SRC))
+        engine.rootContext().setContextProperty("dockAdapter", adapter)
+        engine.loadData(b"""
+            import QtQuick
+            import qml_docking_engine 1.0
+            Window {
+                visible: true; width: 620; height: 350
+                DockLayoutView {
+                    anchors.fill: parent
+                    adapter: dockAdapter
+                    closeButtonPlacement: "tab"
+                }
+            }
+        """)
+        self.assertTrue(engine.rootObjects())
+        window = engine.rootObjects()[0]
+        try:
+            view = window.findChild(QQuickItem, "dock-layout-view")
+
+            def find(parent, name):
+                for child in parent.childItems():
+                    if child.objectName() == name and child.isVisible():
+                        return child
+                    match = find(child, name)
+                    if match is not None:
+                        return match
+                return None
+
+            QTest.qWait(25)
+            self.assertIsNotNone(find(view, "dock-close-tab-closable"))
+            self.assertIsNone(find(view, "dock-close-tab-protected"))
+            view.setProperty("groupCloseButtonPlacements", {"main": "bar"})
+            QTest.qWait(25)
+            self.assertIsNone(find(view, "dock-close-tab-closable"))
+            button = find(view, "dock-close-active-main")
+            self.assertIsNotNone(button)
+            self.assertTrue(button.isEnabled())
+            position = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+            self.assertEqual(layout.root.items, ["protected"])
+            self.assertFalse(button.isEnabled())
+        finally:
+            window.close()
+            engine.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_restoring_group_and_split_roots_emits_no_binding_errors(self):
+        layout = DockLayout()
+        for item_id in ("a", "b"):
+            layout.add_item(DockItem(item_id, item_id), "main")
+        group_snapshot = layout.to_json()
+        layout.split_group("main", "b", "second", orientation="horizontal")
+        split_snapshot = layout.to_json()
+
+        adapter = DockLayoutAdapter(layout)
+        engine = QQmlApplicationEngine()
+        engine.addImportPath(str(SRC))
+        engine.rootContext().setContextProperty("dockAdapter", adapter)
+        errors = []
+        engine.warnings.connect(lambda warnings: errors.extend(
+            str(warning) for warning in warnings if "DockLayoutView.qml" in str(warning)
+        ))
+        engine.load(QUrl.fromLocalFile(str(EXAMPLE_QML)))
+        self.assertTrue(engine.rootObjects(), errors)
+        window = engine.rootObjects()[0]
+        try:
+            for snapshot in (group_snapshot, split_snapshot, group_snapshot):
+                self.assertTrue(adapter.restoreLayout(snapshot))
+                QTest.qWait(25)
+                self.assertEqual(adapter.layoutJson, snapshot)
+            self.assertFalse(errors)
+        finally:
+            window.close()
+            engine.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
     def test_edge_drop_rejects_small_target_and_escape_cancels_valid_drag(self):
         layout = DockLayout()
         for item_id in ("a", "b"):
@@ -219,6 +301,8 @@ class DockLayoutViewTests(unittest.TestCase):
         before = notes_tab.mapToScene(QPointF(notes_tab.width() * 0.1, notes_tab.height() / 2))
         after = notes_tab.mapToScene(QPointF(notes_tab.width() * 0.9, notes_tab.height() / 2))
         QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start.toPoint())
+        # Take the drag grab before sampling the leading edge of its target.
+        move_pointer(start + (before - start) * 0.5)
         move_pointer(before)
         QTest.qWait(30)
         insertion_line = find_visual_item(view, "dock-tab-insertion-indicator-main")

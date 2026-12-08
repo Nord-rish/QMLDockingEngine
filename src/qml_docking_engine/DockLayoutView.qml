@@ -9,6 +9,8 @@ Item {
 
     property var adapter: null
     property Component contentDelegate: defaultContent
+    property string closeButtonPlacement: "none"
+    property var groupCloseButtonPlacements: ({})
     property bool reducedMotion: false
     property var layoutData: adapter
                               ? JSON.parse(adapter.layoutJson)
@@ -213,7 +215,7 @@ Item {
 
     function dropEdge(group, scenePosition) {
         const area = group.contentDropArea
-        if (!area || !group.nodeData || group.nodeData.items.length === 0)
+        if (!area || group.tabIds.length === 0)
             return "center"
         const position = area.mapFromItem(null, scenePosition)
         const horizontal = Math.min(position.x / area.width,
@@ -347,7 +349,7 @@ Item {
         id: nodeComponent
         Loader {
             property var nodeData
-            sourceComponent: nodeData && nodeData.type === "group"
+            sourceComponent: !nodeData ? null : nodeData.type === "group"
                              ? groupComponent : splitComponent
             onLoaded: item.nodeData = nodeData
             onNodeDataChanged: if (item) item.nodeData = nodeData
@@ -395,7 +397,7 @@ Item {
                                             ? splitView.nodeData.children[index] : null
                     property real ratio: splitView.nodeData && splitView.nodeData.sizes
                                          ? splitView.nodeData.sizes[index] || 0 : 0
-                    property var minimum: modelData ? root.adapter.viewMinimumSize(
+                    property var minimum: modelData && root.adapter ? root.adapter.viewMinimumSize(
                         modelData.id, root.groupChromeHeight, root.splitterThickness) : [0, 0]
                     SplitView.minimumWidth: minimum[0]
                     SplitView.minimumHeight: minimum[1]
@@ -422,7 +424,15 @@ Item {
             property var tabStripDropArea: dockTabStrip
             property Item tabViewport: dockTabsViewport
             property bool overflowRequired: false
-            readonly property string tabOrder: JSON.stringify(nodeData ? nodeData.items : [])
+            // A Loader can publish the replacement split before unloading this group.
+            readonly property var tabIds: nodeData && nodeData.type === "group" ? nodeData.items : []
+            readonly property string tabOrder: JSON.stringify(tabIds)
+            readonly property string activeItemId: nodeData && nodeData.type === "group"
+                                                   ? nodeData.active_item || "" : ""
+            readonly property string closePlacement: nodeData &&
+                Object.prototype.hasOwnProperty.call(root.groupCloseButtonPlacements, nodeData.id)
+                ? root.groupCloseButtonPlacements[nodeData.id] : root.closeButtonPlacement
+            readonly property var activeItemInfo: root.layoutData.items[activeItemId]
             objectName: nodeData ? "dock-group-" + nodeData.id : "dock-group"
             color: root.groupColor
             border.color: root.splitterColor
@@ -537,18 +547,16 @@ Item {
                                             property string dockGroupId: dockGroup.nodeData
                                                                           ? dockGroup.nodeData.id : ""
                                             property int dockIndex: index
-                                            property int dockTabCount: dockGroup.nodeData
-                                                                      ? dockGroup.nodeData.items.length : 0
                                             property var dockGroupItem: dockGroup
                                             objectName: "dock-tab-" + dockGroupId + "-" + dockItemId
                                             property var itemInfo: root.layoutData.items[modelData]
-                                            property bool selected: dockGroup.nodeData.active_item === modelData
+                                            property bool selected: dockGroup.activeItemId === modelData
                                             activeFocusOnTab: true
                                             Accessible.role: Accessible.PageTab
                                             Accessible.name: itemInfo ? itemInfo.title : dockItemId
                                             Accessible.checkable: true
                                             Accessible.checked: selected
-                                            implicitWidth: Math.min(220, tabLabel.implicitWidth + 34)
+                                            implicitWidth: Math.min(220, tabLabel.implicitWidth + 34 + (inlineClose.visible ? inlineClose.width : 0))
                                             Layout.preferredWidth: implicitWidth
                                             Layout.fillHeight: true
                                             opacity: root.tabDragging && root.draggedItemId === dockItemId
@@ -624,7 +632,8 @@ Item {
                                                 }
                                             }
                                             Row {
-                                                anchors.centerIn: parent
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                x: inlineClose.visible ? 5 : (parent.width - width) / 2
                                                 spacing: 7
                                                 Label {
                                                     text: tabItem.itemInfo ? tabItem.itemInfo.icon : ""
@@ -633,11 +642,26 @@ Item {
                                                 Label {
                                                     id: tabLabel
                                                     text: tabItem.itemInfo ? tabItem.itemInfo.title : ""
-                                                    width: Math.max(0, tabItem.width - 34)
+                                                    width: Math.max(0, tabItem.width - 34 - (inlineClose.visible ? inlineClose.width : 0))
                                                     color: tabItem.selected ? root.textColor : root.mutedTextColor
                                                     font.pixelSize: 12
                                                     elide: Text.ElideRight
                                                 }
+                                            }
+                                            ToolButton {
+                                                id: inlineClose
+                                                objectName: "dock-close-tab-" + tabItem.dockItemId
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 24
+                                                height: parent.height
+                                                contentItem: Item {
+                                                    CloseDockIcon { anchors.centerIn: parent; color: root.textColor }
+                                                }
+                                                visible: dockGroup.closePlacement === "tab" && !!tabItem.itemInfo &&
+                                                         tabItem.itemInfo.close_behavior === "close"
+                                                Accessible.name: qsTr("Close %1").arg(tabLabel.text)
+                                                onClicked: root.adapter.closeItem(tabItem.dockItemId)
                                             }
                                             TapHandler {
                                                 acceptedButtons: Qt.LeftButton
@@ -732,7 +756,7 @@ Item {
                                         id: dockTabOverflowItems
                                         objectName: "dock-tab-overflow-items-" +
                                                     (dockGroup.nodeData ? dockGroup.nodeData.id : "")
-                                        model: dockGroup.nodeData ? dockGroup.nodeData.items : []
+                                        model: JSON.parse(dockGroup.tabOrder)
                                         delegate: MenuItem {
                                             required property string modelData
                                             required property int index
@@ -742,7 +766,7 @@ Item {
                                                         "-" + modelData
                                             text: itemInfo ? itemInfo.title : modelData
                                             checkable: true
-                                            checked: dockGroup.nodeData.active_item === modelData
+                                            checked: dockGroup.activeItemId === modelData
                                         Accessible.name: text + (checked ? ", selected" : "")
                                         onTriggered: {
                                             dockTabWheelScroll.stop()
@@ -760,6 +784,24 @@ Item {
                                     }
                                 }
                             }
+                            ToolButton {
+                                id: closeActiveButton
+                                objectName: "dock-close-active-" + (dockGroup.nodeData ? dockGroup.nodeData.id : "")
+                                Layout.preferredWidth: 28
+                                Layout.fillHeight: true
+                                contentItem: Item {
+                                    CloseDockIcon {
+                                        anchors.centerIn: parent
+                                        color: closeActiveButton.enabled ? root.textColor : root.mutedTextColor
+                                    }
+                                }
+                                visible: dockGroup.closePlacement === "bar"
+                                enabled: !!dockGroup.activeItemInfo && dockGroup.activeItemInfo.close_behavior === "close"
+                                Accessible.name: qsTr("Close active tab")
+                                ToolTip.visible: hovered && enabled
+                                ToolTip.text: qsTr("Close %1").arg(dockGroup.activeItemInfo ? dockGroup.activeItemInfo.title : "")
+                                onClicked: root.adapter.closeItem(dockGroup.activeItemId)
+                            }
                         }
                     Rectangle {
                         anchors.bottom: parent.bottom
@@ -776,7 +818,7 @@ Item {
                                 (dockGroup.nodeData ? dockGroup.nodeData.id : "")
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    itemId: dockGroup.nodeData ? dockGroup.nodeData.active_item || "" : ""
+                    itemId: dockGroup.activeItemId
                     groupId: dockGroup.nodeData ? dockGroup.nodeData.id : ""
                     itemData: root.layoutData.items[itemId] || null
                     contentDelegate: root.contentDelegate

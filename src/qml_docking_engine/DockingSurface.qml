@@ -1,7 +1,9 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import QtQuick.Window
+import QtQuick.Shapes
 
 FocusScope {
     id: window
@@ -15,9 +17,13 @@ FocusScope {
     property string primarySidebarTitle: "PRIMARY SIDEBAR"
     property string secondarySidebarTitle: "SECONDARY SIDEBAR"
     property var tabAppearance: null
+    property var regionCloseButtonPlacements: ({})
+    property var groupCloseButtonPlacements: ({})
     property var sidebarTabRail: null
     property bool dragGroupsFromTabStrip: false
     property real splitterLineWidth: 0 // zero fills the handle; nonzero leaves a larger hit area
+    property real regionCornerRadius: 0
+    property color regionGutterColor: "transparent"
     property bool shortcutsEnabled: true
     // Hosts can replace the workbench defaults with their own keymap.
     property var shortcutOverrides: ({})
@@ -109,6 +115,52 @@ FocusScope {
         resetLayoutDialog.open()
     }
 
+    function closeButtonPlacementFor(region, groupId) {
+        const groups = groupCloseButtonPlacements[region]
+        if (groups && Object.prototype.hasOwnProperty.call(groups, groupId))
+            return groups[groupId]
+        if (Object.prototype.hasOwnProperty.call(regionCloseButtonPlacements, region))
+            return regionCloseButtonPlacements[region]
+        return tabAppearance && region === "panel" ? "none" : "tab"
+    }
+
+    component CloseActiveTabButton: Basic.ToolButton {
+        id: closeButton
+        required property string region
+        required property string groupId
+        required property var nodeData
+        readonly property var activeTab: nodeData && nodeData.tabs
+                                         ? nodeData.tabs.find(tab => tab.selected) : null
+        objectName: "close-active-tab-" + region + "-" + groupId
+        padding: 0
+        contentItem: Item {
+            implicitWidth: 16
+            implicitHeight: 16
+            CloseDockIcon {
+                anchors.centerIn: parent
+                color: !window.tabAppearance ? closeButton.palette.buttonText
+                       : closeButton.hovered || closeButton.visualFocus
+                         ? window.tabAppearance.foreground : window.tabAppearance.inactiveForeground
+                opacity: closeButton.enabled ? 1 : 0.45
+            }
+        }
+        background: Item {
+            Rectangle {
+                anchors.centerIn: parent
+                width: 22
+                height: 22
+                radius: 4
+                color: closeButton.hovered || closeButton.visualFocus
+                       ? (window.tabAppearance ? window.tabAppearance.hover : closeButton.palette.midlight) : "transparent"
+            }
+        }
+        enabled: !!activeTab && activeTab.closable
+        Accessible.name: activeTab ? qsTr("Close %1").arg(activeTab.title) : qsTr("Close active tab")
+        ToolTip.visible: hovered && enabled
+        ToolTip.text: Accessible.name
+        onClicked: if (activeTab) workbench.closeRegionGroupItem(region, groupId, activeTab.itemId)
+    }
+
     function dockGroups(node) {
         if (!node)
             return []
@@ -167,14 +219,54 @@ FocusScope {
         Rectangle {
             id: line
             anchors.centerIn: parent
-            width: handle.orientation === Qt.Horizontal && window.splitterLineWidth > 0 ? window.splitterLineWidth : parent.width
-            height: handle.orientation === Qt.Vertical && window.splitterLineWidth > 0 ? window.splitterLineWidth : parent.height
+            readonly property real stroke: window.splitterLineWidth > 0 && !hover.hovered && !handle.SplitHandle.pressed
+                                            ? window.splitterLineWidth : 0
+            width: handle.orientation === Qt.Horizontal && stroke > 0 ? stroke : parent.width
+            height: handle.orientation === Qt.Vertical && stroke > 0 ? stroke : parent.height
             color: handle.SplitHandle.pressed ? window.focusAccentColor
                    : hover.hovered ? window.splitterHoverColor : window.splitterColor
         }
         HoverHandler {
             id: hover
             cursorShape: handle.orientation === Qt.Horizontal ? Qt.SizeHorCursor : Qt.SizeVerCursor
+        }
+    }
+
+    component DockRegionFrame: Item {
+        id: frame
+        anchors.fill: parent
+        visible: window.regionCornerRadius > 0
+        readonly property real cornerRadius: Math.min(window.regionCornerRadius, width / 2, height / 2)
+
+        // Paint the gutter outside one continuous rounded outline. Cover the
+        // content as well as the background, including the tab strip corners.
+        Shape {
+            anchors.fill: parent
+            ShapePath {
+                fillRule: ShapePath.OddEvenFill
+                fillColor: window.regionGutterColor
+                strokeWidth: -1
+                startX: 0; startY: 0
+                PathLine { x: frame.width; y: 0 }
+                PathLine { x: frame.width; y: frame.height }
+                PathLine { x: 0; y: frame.height }
+                PathLine { x: 0; y: 0 }
+                PathMove { x: frame.cornerRadius; y: 0 }
+                PathLine { x: frame.width - frame.cornerRadius; y: 0 }
+                PathArc { x: frame.width; y: frame.cornerRadius; radiusX: frame.cornerRadius; radiusY: frame.cornerRadius }
+                PathLine { x: frame.width; y: frame.height - frame.cornerRadius }
+                PathArc { x: frame.width - frame.cornerRadius; y: frame.height; radiusX: frame.cornerRadius; radiusY: frame.cornerRadius }
+                PathLine { x: frame.cornerRadius; y: frame.height }
+                PathArc { x: 0; y: frame.height - frame.cornerRadius; radiusX: frame.cornerRadius; radiusY: frame.cornerRadius }
+                PathLine { x: 0; y: frame.cornerRadius }
+                PathArc { x: frame.cornerRadius; y: 0; radiusX: frame.cornerRadius; radiusY: frame.cornerRadius }
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: frame.cornerRadius
+            color: "transparent"
+            border.color: window.splitterColor
         }
     }
 
@@ -1225,7 +1317,8 @@ FocusScope {
             Accessible.role: Accessible.Pane
             visible: active && workbench &&
                          (region === "sidebar" ? workbench.sidebarVisible : workbench.secondaryVisible)
-            color: window.sidebarBackgroundColor
+            color: region === "secondary" && window.tabAppearance && window.tabAppearance.connected
+                   ? window.tabAppearance.connected.surface : window.sidebarBackgroundColor
 
             Component.onCompleted: dockDragState.registerRegionPane(sideBarPane)
             Component.onDestruction: dockDragState.unregisterRegionPane(sideBarPane)
@@ -1238,7 +1331,8 @@ FocusScope {
                 anchors.fill: parent
                 spacing: 0
                 Label {
-                    visible: !window.sidebarTabRail || sideBarPane.region !== "sidebar"
+                    visible: sideBarPane.region === "sidebar" ? !window.sidebarTabRail
+                             : !(window.tabAppearance && window.tabAppearance.connected)
                     text: sideBarPane.region === "sidebar" ? window.primarySidebarTitle : window.secondarySidebarTitle
                     color: window.headingTextColor
                     font.bold: true
@@ -1259,6 +1353,7 @@ FocusScope {
                     onNodeDataChanged: if (item) item.nodeData = nodeData
                 }
             }
+            DockRegionFrame { objectName: "dock-region-frame-" + sideBarPane.region }
         }
     }
 
@@ -1273,7 +1368,8 @@ FocusScope {
             Accessible.name: region === "editor" ? "Editor Area" : "Panel"
             Accessible.role: Accessible.Pane
             visible: region !== "panel" || !workbench || workbench.panelVisible
-            color: region === "editor" ? window.editorBackgroundColor : window.panelBackgroundColor
+            color: window.tabAppearance && window.tabAppearance.connected ? window.tabAppearance.connected.surface
+                   : region === "editor" ? window.editorBackgroundColor : window.panelBackgroundColor
 
             Component.onCompleted: dockDragState.registerRegionPane(regionPane)
             Component.onDestruction: dockDragState.unregisterRegionPane(regionPane)
@@ -1291,6 +1387,7 @@ FocusScope {
                 onRegionChanged: if (item) item.region = region
                 onNodeDataChanged: if (item) item.nodeData = nodeData
             }
+            DockRegionFrame { objectName: "dock-region-frame-" + regionPane.region }
         }
     }
 
@@ -1420,7 +1517,9 @@ FocusScope {
             Accessible.description: workbench && workbench.maximizedEditorGroupId === dockGroupId
                                    ? "Maximized editor group"
                                    : dockGroupLocked ? "Locked dock group" : "Dock group"
-             color: !window.tabAppearance || region === "editor" ? window.editorBackgroundColor
+             color: window.tabAppearance && window.tabAppearance.connected && region !== "sidebar"
+                    ? window.tabAppearance.connected.surface
+                    : !window.tabAppearance || region === "editor" ? window.editorBackgroundColor
                    : region === "panel" ? window.panelBackgroundColor : window.sidebarBackgroundColor
 
              onNodeDataChanged: {
@@ -2012,7 +2111,7 @@ FocusScope {
             }
             GroupDragArea {
                 anchors.fill: parent
-                anchors.rightMargin: actions.width
+                anchors.rightMargin: actions.width + (sidebarClose.visible ? sidebarClose.width : 0)
                 objectName: "drag-group-sidebar-" + sidebarTitle.groupId
                 region: sidebarTitle.region
                 groupId: sidebarTitle.groupId
@@ -2021,7 +2120,7 @@ FocusScope {
             }
             ToolButton {
                 id: actions
-                anchors.right: parent.right
+                anchors.right: sidebarClose.visible ? sidebarClose.left : parent.right
                 anchors.rightMargin: 4
                 anchors.verticalCenter: parent.verticalCenter
                 width: 24
@@ -2041,6 +2140,17 @@ FocusScope {
                         onTriggered: workbench.setRegionVisible("sidebar", false)
                     }
                 }
+            }
+            CloseActiveTabButton {
+                id: sidebarClose
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 28
+                height: 24
+                region: sidebarTitle.region
+                groupId: sidebarTitle.groupId
+                nodeData: sidebarTitle.nodeData
+                visible: window.closeButtonPlacementFor(region, groupId) === "bar"
             }
         }
     }
@@ -2072,8 +2182,9 @@ FocusScope {
             Rectangle {
                 anchors.fill: parent
                 visible: !!window.tabAppearance
-                color: window.tabAppearance && horizontalStrip.region === "editor"
-                       ? window.tabAppearance.background : window.panelBackgroundColor
+                color: window.tabAppearance && window.tabAppearance.connected ? window.tabAppearance.connected.strip
+                       : window.tabAppearance && horizontalStrip.region === "editor" ? window.tabAppearance.background
+                                                                                       : window.panelBackgroundColor
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
@@ -2198,6 +2309,9 @@ FocusScope {
                                     splitMode: tabData.splitMode
                                     metrics: window.metrics
                                     appearance: window.tabAppearance
+                                    inlineCloseVisible: window.closeButtonPlacementFor(region, groupId) === "tab"
+                                    previousTabSelected: index > 0 && !!(horizontalStrip.tabs[index - 1] &&
+                                                                         horizontalStrip.tabs[index - 1].selected)
                                     activeGroup: horizontalStrip.activeGroup
                                     focusTracked: !!window.tabAppearance
                                     closeBehavior: tabData.closeBehavior
@@ -2345,6 +2459,14 @@ FocusScope {
                     ToolTip.text: horizontalStrip.groupLocked ? "Group is locked" : "Add a tab"
                     onClicked: horizontalAddTabMenu.popup()
                 }
+                CloseActiveTabButton {
+                    region: horizontalStrip.region
+                    groupId: horizontalStrip.groupId
+                    nodeData: horizontalStrip.nodeData
+                    Layout.preferredWidth: 28
+                    Layout.fillHeight: true
+                    visible: window.closeButtonPlacementFor(region, groupId) === "bar"
+                }
             }
         }
     }
@@ -2479,6 +2601,7 @@ FocusScope {
                                 splitMode: tabData.splitMode
                                 metrics: window.metrics
                                 appearance: window.tabAppearance
+                                inlineCloseVisible: window.closeButtonPlacementFor(region, groupId) === "tab"
                                 closeBehavior: tabData.closeBehavior
                                 selected: tabData.selected
                                 closable: tabData.closable
@@ -2579,7 +2702,8 @@ FocusScope {
             }
             GridLayout {
                 Layout.fillWidth: true
-                columns: window.tabAppearance ? 3 : 1
+                readonly property bool closeAtEnd: window.closeButtonPlacementFor(verticalStrip.region, verticalStrip.groupId) === "bar"
+                columns: (window.tabAppearance ? 3 : 1) + (closeAtEnd && window.tabAppearance ? 1 : 0)
                 rowSpacing: verticalStrip.spacing
                 columnSpacing: 0
                 Item { visible: !!window.tabAppearance; Layout.fillWidth: true }
@@ -2642,6 +2766,15 @@ FocusScope {
                             )
                         }
                     }
+                }
+                CloseActiveTabButton {
+                    region: verticalStrip.region
+                    groupId: verticalStrip.groupId
+                    nodeData: verticalStrip.nodeData
+                    visible: parent.closeAtEnd
+                    Layout.alignment: Qt.AlignRight
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 26
                 }
             }
         }
