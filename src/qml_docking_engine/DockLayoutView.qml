@@ -379,7 +379,7 @@ Item {
                 const sizes = []
                 let extent = 0
                 for (let i = 0; i < childPanes.count; ++i) {
-                    const pane = childPanes.itemAt(i)
+                    const pane = childPanes.objectAt(i)
                     const size = orientation === Qt.Horizontal ? pane.width : pane.height
                     sizes.push(size)
                     extent += size
@@ -387,29 +387,35 @@ Item {
                 if (extent > 0)
                     root.adapter.resizeSplit(nodeData.id, sizes, extent)
             }
-            Repeater {
+            StableRepeater {
                 id: childPanes
-                model: splitView.nodeData && splitView.nodeData.type === "split"
-                       ? splitView.nodeData.children.length : 0
-                delegate: Loader {
-                    required property int index
-                    property var modelData: splitView.nodeData && splitView.nodeData.children
-                                            ? splitView.nodeData.children[index] : null
-                    property real ratio: splitView.nodeData && splitView.nodeData.sizes
-                                         ? splitView.nodeData.sizes[index] || 0 : 0
-                    property var minimum: modelData && root.adapter ? root.adapter.viewMinimumSize(
-                        modelData.id, root.groupChromeHeight, root.splitterThickness) : [0, 0]
-                    SplitView.minimumWidth: minimum[0]
-                    SplitView.minimumHeight: minimum[1]
-                    SplitView.fillWidth: splitView.orientation === Qt.Horizontal && index === childPanes.count - 1
-                    SplitView.fillHeight: splitView.orientation === Qt.Vertical && index === childPanes.count - 1
-                    SplitView.preferredWidth: splitView.orientation === Qt.Horizontal
-                                               ? Math.max(minimum[0], splitView.width * ratio) : -1
-                    SplitView.preferredHeight: splitView.orientation === Qt.Vertical
-                                                ? Math.max(minimum[1], splitView.height * ratio) : -1
-                    sourceComponent: nodeComponent
-                    onLoaded: item.nodeData = modelData
-                    onModelDataChanged: if (item) item.nodeData = modelData
+                target: splitView
+                // Keep each pane delegate alive when the layout object is
+                // replaced; the delegate rebinds to the child at its index
+                // instead of the whole split rebuilding.
+                modelCount: splitView.nodeData && splitView.nodeData.type === "split"
+                            ? splitView.nodeData.children.length : 0
+                delegate: Component {
+                    Loader {
+                        required property int index
+                        property var childData: splitView.nodeData && splitView.nodeData.children
+                                                ? splitView.nodeData.children[index] : null
+                        property real ratio: splitView.nodeData && splitView.nodeData.sizes
+                                             ? splitView.nodeData.sizes[index] || 0 : 0
+                        property var minimum: childData && root.adapter ? root.adapter.viewMinimumSize(
+                            childData.id, root.groupChromeHeight, root.splitterThickness) : [0, 0]
+                        SplitView.minimumWidth: minimum[0]
+                        SplitView.minimumHeight: minimum[1]
+                        SplitView.fillWidth: splitView.orientation === Qt.Horizontal && index === childPanes.count - 1
+                        SplitView.fillHeight: splitView.orientation === Qt.Vertical && index === childPanes.count - 1
+                        SplitView.preferredWidth: splitView.orientation === Qt.Horizontal
+                                                   ? Math.max(minimum[0], splitView.width * ratio) : -1
+                        SplitView.preferredHeight: splitView.orientation === Qt.Vertical
+                                                    ? Math.max(minimum[1], splitView.height * ratio) : -1
+                        sourceComponent: nodeComponent
+                        onLoaded: item.nodeData = childData
+                        onChildDataChanged: if (item) item.nodeData = childData
+                    }
                 }
             }
         }
@@ -536,159 +542,167 @@ Item {
                                     width: implicitWidth
                                     x: -dockTabsViewport.contentX
                                     spacing: 0
-                                    Repeater {
+                                    StableRepeater {
                                         id: dockTabsRepeater
-                                        model: JSON.parse(dockGroup.tabOrder)
-                                        delegate: Control {
-                                            id: tabItem
-                                            required property string modelData
-                                            required property int index
-                                            property string dockItemId: modelData
-                                            property string dockGroupId: dockGroup.nodeData
-                                                                          ? dockGroup.nodeData.id : ""
-                                            property int dockIndex: index
-                                            property var dockGroupItem: dockGroup
-                                            objectName: "dock-tab-" + dockGroupId + "-" + dockItemId
-                                            property var itemInfo: root.layoutData.items[modelData]
-                                            property bool selected: dockGroup.activeItemId === modelData
-                                            activeFocusOnTab: true
-                                            Accessible.role: Accessible.PageTab
-                                            Accessible.name: itemInfo ? itemInfo.title : dockItemId
-                                            Accessible.checkable: true
-                                            Accessible.checked: selected
-                                            implicitWidth: Math.min(220, tabLabel.implicitWidth + 34 + (inlineClose.visible ? inlineClose.width : 0))
-                                            Layout.preferredWidth: implicitWidth
-                                            Layout.fillHeight: true
-                                            opacity: root.tabDragging && root.draggedItemId === dockItemId
-                                                     ? 0.55 : 1
-                                            Component.onCompleted: {
-                                                root.registerTab(tabItem)
-                                                if (selected)
-                                                    ensureVisible()
-                                            }
-                                            Component.onDestruction: root.unregisterTab(tabItem)
-
-                                            function ensureVisible() {
-                                                dockTabWheelScroll.stop()
-                                                const position = tabItem.x
-                                                if (position < dockTabsViewport.contentX)
-                                                    dockTabsViewport.contentX = dockTabsViewport.clampContentX(position)
-                                                else if (position + width >
-                                                         dockTabsViewport.contentX + dockTabsViewport.width)
-                                                    dockTabsViewport.contentX = dockTabsViewport.clampContentX(
-                                                        position + width - dockTabsViewport.width)
-                                            }
-                                            onSelectedChanged: if (selected)
-                                                ensureVisible()
-
-                                            DragHandler {
-                                                id: tabDrag
-                                                target: null
-                                                acceptedDevices: PointerDevice.Mouse
-                                                acceptedButtons: Qt.LeftButton
-                                                cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                                                onCentroidChanged: if (active) {
-                                                    root.dragSceneX = centroid.scenePosition.x
-                                                    root.dragSceneY = centroid.scenePosition.y
+                                        target: dockTabsRow
+                                        // Reordering or moving a tab rebinds
+                                        // this delegate instead of rebuilding
+                                        // every tab in the group.
+                                        modelCount: dockGroup.tabIds.length
+                                        delegate: Component {
+                                            Control {
+                                                id: tabItem
+                                                required property int index
+                                                property string dockItemId: index < dockGroup.tabIds.length
+                                                    ? dockGroup.tabIds[index] : ""
+                                                property string dockGroupId: dockGroup.nodeData
+                                                                              ? dockGroup.nodeData.id : ""
+                                                property int dockIndex: index
+                                                property var dockGroupItem: dockGroup
+                                                objectName: "dock-tab-" + dockGroupId + "-" + dockItemId
+                                                property var itemInfo: dockItemId !== ""
+                                                    ? root.layoutData.items[dockItemId] : null
+                                                property bool selected: dockItemId !== ""
+                                                    && dockGroup.activeItemId === dockItemId
+                                                activeFocusOnTab: true
+                                                Accessible.role: Accessible.PageTab
+                                                Accessible.name: itemInfo ? itemInfo.title : dockItemId
+                                                Accessible.checkable: true
+                                                Accessible.checked: selected
+                                                implicitWidth: Math.min(220, tabLabel.implicitWidth + 34 + (inlineClose.visible ? inlineClose.width : 0))
+                                                Layout.preferredWidth: implicitWidth
+                                                Layout.fillHeight: true
+                                                opacity: root.tabDragging && root.draggedItemId === dockItemId
+                                                         ? 0.55 : 1
+                                                Component.onCompleted: {
+                                                    root.registerTab(tabItem)
+                                                    if (selected)
+                                                        ensureVisible()
                                                 }
-                                                onActiveChanged: {
-                                                    if (active) {
-                                                        root.tabDragging = true
-                                                        root.draggedItemId = tabItem.dockItemId
-                                                        root.draggedGroupId = tabItem.dockGroupId
-                                                        root.draggedIndex = tabItem.dockIndex
+                                                Component.onDestruction: root.unregisterTab(tabItem)
+
+                                                function ensureVisible() {
+                                                    dockTabWheelScroll.stop()
+                                                    const position = tabItem.x
+                                                    if (position < dockTabsViewport.contentX)
+                                                        dockTabsViewport.contentX = dockTabsViewport.clampContentX(position)
+                                                    else if (position + width >
+                                                             dockTabsViewport.contentX + dockTabsViewport.width)
+                                                        dockTabsViewport.contentX = dockTabsViewport.clampContentX(
+                                                            position + width - dockTabsViewport.width)
+                                                }
+                                                onSelectedChanged: if (selected)
+                                                    ensureVisible()
+
+                                                DragHandler {
+                                                    id: tabDrag
+                                                    target: null
+                                                    acceptedDevices: PointerDevice.Mouse
+                                                    acceptedButtons: Qt.LeftButton
+                                                    cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                                    onCentroidChanged: if (active) {
                                                         root.dragSceneX = centroid.scenePosition.x
                                                         root.dragSceneY = centroid.scenePosition.y
+                                                    }
+                                                    onActiveChanged: {
+                                                        if (active) {
+                                                            root.tabDragging = true
+                                                            root.draggedItemId = tabItem.dockItemId
+                                                            root.draggedGroupId = tabItem.dockGroupId
+                                                            root.draggedIndex = tabItem.dockIndex
+                                                            root.dragSceneX = centroid.scenePosition.x
+                                                            root.dragSceneY = centroid.scenePosition.y
+                                                            return
+                                                        }
+                                                        if (root.tabDragging &&
+                                                                root.draggedItemId === tabItem.dockItemId)
+                                                            root.finishTabDrag(
+                                                                tabItem.dockItemId,
+                                                                root.draggedGroupId,
+                                                                root.draggedIndex,
+                                                                centroid.scenePosition
+                                                            )
+                                                    }
+                                                    onCanceled: root.cancelTabDrag()
+                                                }
+
+                                                Rectangle {
+                                                    anchors.fill: parent
+                                                    color: tabItem.selected ? root.selectedTabColor : "transparent"
+                                                    Rectangle {
+                                                        anchors.top: parent.top
+                                                        anchors.left: parent.left
+                                                        anchors.right: parent.right
+                                                        height: 2
+                                                        color: tabItem.selected ? root.accentColor : "transparent"
+                                                    }
+                                                    Rectangle {
+                                                        anchors.bottom: parent.bottom
+                                                        anchors.horizontalCenter: parent.horizontalCenter
+                                                        width: Math.min(parent.width, 24)
+                                                        height: 2
+                                                        color: root.accentColor
+                                                        visible: tabItem.visualFocus
+                                                    }
+                                                }
+                                                Row {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    x: inlineClose.visible ? 5 : (parent.width - width) / 2
+                                                    spacing: 7
+                                                    Label {
+                                                        text: tabItem.itemInfo ? tabItem.itemInfo.icon : ""
+                                                        color: tabItem.selected ? root.accentColor : root.mutedTextColor
+                                                    }
+                                                    Label {
+                                                        id: tabLabel
+                                                        text: tabItem.itemInfo ? tabItem.itemInfo.title : ""
+                                                        width: Math.max(0, tabItem.width - 34 - (inlineClose.visible ? inlineClose.width : 0))
+                                                        color: tabItem.selected ? root.textColor : root.mutedTextColor
+                                                        font.pixelSize: 12
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+                                                ToolButton {
+                                                    id: inlineClose
+                                                    objectName: "dock-close-tab-" + tabItem.dockItemId
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 24
+                                                    height: parent.height
+                                                    contentItem: Item {
+                                                        CloseDockIcon { anchors.centerIn: parent; color: root.textColor }
+                                                    }
+                                                    visible: dockGroup.closePlacement === "tab" && !!tabItem.itemInfo &&
+                                                             tabItem.itemInfo.close_behavior === "close"
+                                                    Accessible.name: qsTr("Close %1").arg(tabLabel.text)
+                                                    onClicked: root.adapter.closeItem(tabItem.dockItemId)
+                                                }
+                                                TapHandler {
+                                                    acceptedButtons: Qt.LeftButton
+                                                    onTapped: if (root.adapter && dockGroup.nodeData) {
+                                                        tabItem.forceActiveFocus(Qt.MouseFocusReason)
+                                                        root.adapter.selectItem(dockGroup.nodeData.id, tabItem.dockItemId)
+                                                    }
+                                                }
+                                                Keys.onPressed: function(event) {
+                                                    if (!root.adapter)
+                                                        return
+                                                    if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                                        event.accepted = root.adapter.selectItem(dockGroupId, dockItemId)
                                                         return
                                                     }
-                                                    if (root.tabDragging &&
-                                                            root.draggedItemId === tabItem.dockItemId)
-                                                        root.finishTabDrag(
-                                                            tabItem.dockItemId,
-                                                            root.draggedGroupId,
-                                                            root.draggedIndex,
-                                                            centroid.scenePosition
-                                                        )
-                                                }
-                                                onCanceled: root.cancelTabDrag()
-                                            }
-
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                color: tabItem.selected ? root.selectedTabColor : "transparent"
-                                                Rectangle {
-                                                    anchors.top: parent.top
-                                                    anchors.left: parent.left
-                                                    anchors.right: parent.right
-                                                    height: 2
-                                                    color: tabItem.selected ? root.accentColor : "transparent"
-                                                }
-                                                Rectangle {
-                                                    anchors.bottom: parent.bottom
-                                                    anchors.horizontalCenter: parent.horizontalCenter
-                                                    width: Math.min(parent.width, 24)
-                                                    height: 2
-                                                    color: root.accentColor
-                                                    visible: tabItem.visualFocus
-                                                }
-                                            }
-                                            Row {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                x: inlineClose.visible ? 5 : (parent.width - width) / 2
-                                                spacing: 7
-                                                Label {
-                                                    text: tabItem.itemInfo ? tabItem.itemInfo.icon : ""
-                                                    color: tabItem.selected ? root.accentColor : root.mutedTextColor
-                                                }
-                                                Label {
-                                                    id: tabLabel
-                                                    text: tabItem.itemInfo ? tabItem.itemInfo.title : ""
-                                                    width: Math.max(0, tabItem.width - 34 - (inlineClose.visible ? inlineClose.width : 0))
-                                                    color: tabItem.selected ? root.textColor : root.mutedTextColor
-                                                    font.pixelSize: 12
-                                                    elide: Text.ElideRight
-                                                }
-                                            }
-                                            ToolButton {
-                                                id: inlineClose
-                                                objectName: "dock-close-tab-" + tabItem.dockItemId
-                                                anchors.right: parent.right
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: 24
-                                                height: parent.height
-                                                contentItem: Item {
-                                                    CloseDockIcon { anchors.centerIn: parent; color: root.textColor }
-                                                }
-                                                visible: dockGroup.closePlacement === "tab" && !!tabItem.itemInfo &&
-                                                         tabItem.itemInfo.close_behavior === "close"
-                                                Accessible.name: qsTr("Close %1").arg(tabLabel.text)
-                                                onClicked: root.adapter.closeItem(tabItem.dockItemId)
-                                            }
-                                            TapHandler {
-                                                acceptedButtons: Qt.LeftButton
-                                                onTapped: if (root.adapter && dockGroup.nodeData) {
-                                                    tabItem.forceActiveFocus(Qt.MouseFocusReason)
-                                                    root.adapter.selectItem(dockGroup.nodeData.id, tabItem.dockItemId)
-                                                }
-                                            }
-                                            Keys.onPressed: function(event) {
-                                                if (!root.adapter)
-                                                    return
-                                                if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                                    event.accepted = root.adapter.selectItem(dockGroupId, dockItemId)
-                                                    return
-                                                }
-                                                if (event.key === Qt.Key_W && (event.modifiers & Qt.ControlModifier)) {
-                                                    event.accepted = root.adapter.closeItem(dockItemId)
-                                                    return
-                                                }
-                                                if (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right)
-                                                    return
-                                                const next = dockTabsRepeater.itemAt(index + (event.key === Qt.Key_Left ? -1 : 1))
-                                                if (next) {
-                                                    root.adapter.selectItem(dockGroupId, next.dockItemId)
-                                                    next.forceActiveFocus(Qt.TabFocusReason)
-                                                    event.accepted = true
+                                                    if (event.key === Qt.Key_W && (event.modifiers & Qt.ControlModifier)) {
+                                                        event.accepted = root.adapter.closeItem(dockItemId)
+                                                        return
+                                                    }
+                                                    if (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right)
+                                                        return
+                                                    const next = dockTabsRepeater.objectAt(index + (event.key === Qt.Key_Left ? -1 : 1))
+                                                    if (next) {
+                                                        root.adapter.selectItem(dockGroupId, next.dockItemId)
+                                                        next.forceActiveFocus(Qt.TabFocusReason)
+                                                        event.accepted = true
+                                                    }
                                                 }
                                             }
                                         }
@@ -772,7 +786,7 @@ Item {
                                         onTriggered: {
                                             dockTabWheelScroll.stop()
                                             for (let i = 0; i < dockTabsRepeater.count; ++i) {
-                                                const tab = dockTabsRepeater.itemAt(i)
+                                                const tab = dockTabsRepeater.objectAt(i)
                                                 if (!tab || tab.dockItemId !== modelData)
                                                     continue
                                                 tab.ensureVisible()

@@ -5,3 +5,4 @@ internal DockContentLoader DockContentLoader.qml
 internal DockTab DockTab.qml
 internal CloseDockIcon CloseDockIcon.qml
 internal TabStripScrollBar TabStripScrollBar.qml
+internal StableRepeater StableRepeater.qml

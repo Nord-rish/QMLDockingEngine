@@ -31,6 +31,7 @@ qml_docking_engine = [
     "CloseDockIcon.qml",
     "DockLayoutView.qml",
     "DockContentLoader.qml",
+    "StableRepeater.qml",
     "TabStripScrollBar.qml",
     "qmldir",
 ]
