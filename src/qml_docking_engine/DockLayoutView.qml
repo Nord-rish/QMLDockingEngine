@@ -248,6 +248,24 @@ Item {
                                               groupChromeHeight, splitterThickness)
     }
 
+    function canDragTab(itemId, sourceGroupId) {
+        // Read layoutData so eligibility updates when the adapter changes.
+        if (!adapter || !layoutData.items[itemId])
+            return false
+        for (const group of dockGroupTargets) {
+            if (!group || !group.visible || !group.nodeData || group.width <= 0 || group.height <= 0)
+                continue
+            const groupId = group.nodeData.id
+            if (groupId === sourceGroupId && adapter.canReorderItem(groupId, itemId))
+                return true
+            const orientations = groupId === sourceGroupId ? ["horizontal", "vertical"] : ["", "horizontal", "vertical"]
+            if (orientations.some(orientation => adapter.canDockItem(itemId, groupId, orientation,
+                    group.width, group.height, groupChromeHeight, splitterThickness)))
+                return true
+        }
+        return false
+    }
+
     function cancelTabDrag() {
         tabDragging = false
         draggedItemId = ""
@@ -597,6 +615,7 @@ Item {
                                                 DragHandler {
                                                     id: tabDrag
                                                     target: null
+                                                    enabled: active || root.canDragTab(tabItem.dockItemId, tabItem.dockGroupId)
                                                     acceptedDevices: PointerDevice.Mouse
                                                     acceptedButtons: Qt.LeftButton
                                                     cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor

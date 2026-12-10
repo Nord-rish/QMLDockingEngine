@@ -124,6 +124,14 @@ class DockLayoutAdapter(QObject):
         self.layoutChanged.emit()
         return True
 
+    @Slot(str, str, result=bool)
+    def canReorderItem(self, group_id: str, item_id: str) -> bool:
+        try:
+            group = self._layout._find_group(group_id)
+        except ValueError:
+            return False
+        return item_id in group.items and self._layout.can_reorder_item(item_id, group.items)
+
     @Slot(str, str, str, float, float, float, float, result=bool)
     def canDockItem(self, item_id, group_id, orientation, width, height, group_chrome, splitter):
         if orientation not in ("", "horizontal", "vertical") or width <= 0 or height <= 0:

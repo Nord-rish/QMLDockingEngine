@@ -132,6 +132,10 @@ from the unoccupied strip space and `sidebarTabRail` supplies a host rail with
 the primary sidebar's groups and tab interaction state. These settings are
 opt-in; the supplied default chrome remains available.
 
+A tab drag starts only if the tab can reorder in its group or dock into a
+visible group, including a valid split. Both surfaces recheck eligibility as
+the layout, visibility, or available space changes.
+
 ## Tab close button placement
 
 Use `closeButtonPlacement: "tab"` or `"bar"` on `DockLayoutView` and

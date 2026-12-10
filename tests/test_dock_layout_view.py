@@ -172,6 +172,17 @@ class DockLayoutViewTests(unittest.TestCase):
                 QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
                 self.assertEqual(layout.to_json(), snapshot)
             self.assertEqual(len(rejections), 1)
+            self.assertTrue(adapter.closeItem("b"))
+            QTest.qWait(25)
+            source = find(view, "dock-tab-main-a")
+            start = source.mapToScene(QPointF(source.width() / 2, source.height() / 2))
+            end = start + QPointF(80, 50)
+            QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start.toPoint())
+            QCoreApplication.sendEvent(window, QMouseEvent(
+                QEvent.MouseMove, end, end, end, Qt.NoButton, Qt.LeftButton, Qt.NoModifier,
+            ))
+            self.assertFalse(view.property("tabDragging"))
+            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
         finally:
             window.close()
             engine.deleteLater()

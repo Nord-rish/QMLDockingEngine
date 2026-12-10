@@ -201,6 +201,14 @@ class DockLayout:
         self.validate()
         return item
 
+    def can_reorder_item(self, item_id: str, peer_ids: List[str]) -> bool:
+        """A tab can only reorder among tabs on its side of the pin boundary."""
+        item = self.items.get(item_id)
+        return item is not None and any(
+            peer_id != item_id and self.items[peer_id].pinned == item.pinned
+            for peer_id in peer_ids
+        )
+
     def move_item(self, item_id: str, target_group_id: str, index: Optional[int] = None) -> None:
         """Move/reorder an item, retaining an emptied root but pruning non-root groups."""
         source = self._find_item_group(item_id)

@@ -1559,6 +1559,17 @@ class WorkbenchModel(QObject):
         if split.sizes != previous:
             self._emit_region_changed(region)
 
+    @Slot(str, str, str, result=bool)
+    def canReorderTab(self, region: str, group_id: str, item_id: str) -> bool:
+        if region not in self._layouts or not self._region_enabled(region):
+            return False
+        layout = self._layouts[region]
+        try:
+            tabs = self._visible_tabs(layout._find_group(group_id))
+        except ValueError:
+            return False
+        return item_id in tabs and layout.can_reorder_item(item_id, tabs)
+
     @Slot(str, str, str, str, str, float, float, result=bool)
     def canDockItemToGroup(
         self,
@@ -1591,7 +1602,7 @@ class WorkbenchModel(QObject):
         elif source_layout is not target_layout:
             if source_region != "secondary" and self._visible_item_count(source_layout) <= 1:
                 return False
-            if item_id in target_layout.items:
+            if item_id in target_layout.items or target_layout._find_node(item_id) is not None:
                 return False
         if item_id in self._hidden_items:
             return False

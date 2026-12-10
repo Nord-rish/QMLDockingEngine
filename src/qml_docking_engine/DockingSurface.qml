@@ -597,6 +597,29 @@ FocusScope {
             return Math.max(1, group.dockDropWidth - handle)
         }
 
+        function canDragTab(region, groupId, itemId) {
+            // Read all region trees so model-only changes invalidate this binding.
+            const trees = {editor: window.editorTree, sidebar: window.sidebarTree,
+                           secondary: window.secondaryTree, panel: window.panelTree}
+            if (!workbench || !trees[region] || !itemId || !groupId)
+                return false
+            if (workbench.canReorderTab(region, groupId, itemId))
+                return true
+            for (const group of regionGroupTargets) {
+                if (!group || !group.visible || group.dockDropWidth <= 0 || group.height <= 0)
+                    continue
+                const targetRegion = group.dockRegion
+                const targetId = group.dockGroupId
+                const sameGroup = targetRegion === region && targetId === groupId
+                const orientations = sameGroup ? ["horizontal", "vertical"] : ["", "horizontal", "vertical"]
+                if (orientations.some(orientation => workbench.canDockItemToGroup(
+                        region, itemId, targetRegion, targetId, orientation,
+                        dropWidth(group, orientation), dropHeight(group, orientation))))
+                    return true
+            }
+            return false
+        }
+
         function dropHeight(group, orientation) {
             // Model entry points use 38px of chrome per group by default.
             // Translate the actual strip and handle space before checking a drop.

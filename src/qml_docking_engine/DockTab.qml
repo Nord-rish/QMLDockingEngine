@@ -172,7 +172,7 @@ Item {
     DragHandler {
         id: dragHandler
         target: null
-        enabled: !!root.dragState
+        enabled: !!root.dragState && (active || root.dragState.canDragTab(root.region, root.groupId, root.itemId))
         acceptedDevices: PointerDevice.Mouse
         acceptedButtons: Qt.LeftButton
         cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor

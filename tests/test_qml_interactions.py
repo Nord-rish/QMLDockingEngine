@@ -1678,21 +1678,30 @@ class QmlDockingInteractionTests(unittest.TestCase):
             "none",
         )
 
-    def test_tab_drag_rejects_locked_group_target_with_feedback(self):
+    def test_tab_without_available_destination_does_not_start_drag(self):
+        self.window.resize(1800, self.window.height())
         self.workbench.splitRegionGroup("editor", "main", "readme", "main", "horizontal", False)
         source_group = self.workbench._layouts["editor"]._find_item_group("readme")
         self.assertTrue(self.workbench.setRegionGroupLocked("editor", "main", True))
+        self.workbench.setRegionVisible("sidebar", False)
+        self.workbench.setRegionVisible("panel", False)
         QTest.qWait(60)
         before = self.workbench.serializeLayout()
 
-        self._drag(
+        end = self._start_drag(
             self._item("dock-tab-editor-readme"),
             self._item("editor-group-main"),
         )
+        self.assertFalse(self._item("dock-tab-drag-preview").isVisible())
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, end.toPoint())
 
         self.assertEqual(self.workbench.serializeLayout(), before)
         self.assertEqual(self.workbench._layouts["editor"]._find_item_group("readme").id, source_group.id)
-        self.assertIn("locked", self._item("dock-feedback-label").property("text"))
+
+        self.assertTrue(self.workbench.setRegionGroupLocked("editor", "main", False))
+        QTest.qWait(30)
+        self._drag(self._item("dock-tab-editor-readme"), self._item("editor-group-main"))
+        self.assertEqual(self.workbench._layouts["editor"]._find_item_group("readme").id, "main")
 
     def test_group_context_menu_maximizes_and_restores_split_dimensions(self):
         self.window.resize(1800, self.window.height())
